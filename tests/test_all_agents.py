@@ -78,3 +78,16 @@ def test_topic_researcher_parse() -> None:
         AgentInput(task="AI video"),
     )
     assert output.topic == "AI video"
+
+
+def test_veo_pre_run_computes_clip_plan() -> None:
+    agent = VeoFrameForgeAgent()
+    ctx = agent.pre_run({"target_duration_sec": 16})
+    assert ctx["veo_clip_plan"] == [8, 8]
+    assert ctx["target_scene_count"] == 2
+
+
+def test_veo_pre_run_rejects_invalid_duration() -> None:
+    agent = VeoFrameForgeAgent()
+    with pytest.raises(ValueError):
+        agent.pre_run({"target_duration_sec": 7})
