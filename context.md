@@ -1,26 +1,22 @@
 # Repo Context
 
-Quick orientation for the `video-gen` repository.
+Quick orientation for `video-gen`.
 
 ## What this repo is
 
-- Multi-agent pipeline that plans short videos and optionally triggers video generation.
-- Python 3.11+ package with CLI entrypoint `video-gen`.
-- Primary workflow: agents produce research, script, TTS plan, image prompts, and assembly plan.
+- Multi-agent short-video planner with optional video generation.
+- Python 3.11+ package with CLI `video-gen`.
+- Uses a clean handler architecture for both text inference and video inference.
 
-## Where to start
+## Start here for code review
 
-- CLI entrypoint: `src/video_gen/cli.py`
-- Pipeline factory: `src/video_gen/pipelines/short_video.py`
-- Core runtime: `src/video_gen/core/`
-- Agents: `src/video_gen/agents/`
-- Providers/tools: `src/video_gen/providers/`, `src/video_gen/tools/`
+1. `src/video_gen/core/agent.py` (base agent orchestration)
+2. `src/video_gen/core/brain/` (LLM handler routing)
+3. `src/video_gen/frameforge/` (video handler routing)
+4. `src/video_gen/agents/` (concrete prompt/parse agents)
+5. `src/video_gen/cli.py` (runtime wiring)
 
-## Commands
+## Notes
 
-See `AGENTS.md` for build/test commands and style rules.
-
-## Environment
-
-- `.env.example` lists common env vars for providers.
-- Output artifacts default to `output/`.
+- Output artifacts are written under `output/`.
+- Env vars are documented in `README.md`.

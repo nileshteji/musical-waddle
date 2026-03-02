@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import os
+from typing import Any
+
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
 from video_gen.core.agent import BaseAgent
-from video_gen.core.models import AgentInput, LLMResponse, Message, Role
+from video_gen.core.models import AgentInput, LLMResponse
 
 
 class PlatformInsight(BaseModel):
@@ -25,10 +28,36 @@ class SocialResearchResult(BaseModel):
 
 
 class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
-    """Researches social-platform angles for a video topic."""
+    AGENT_NAME = "social_researcher"
+    PROVIDER = "google"
+    MODEL = "gemini-3-pro-preview"
+    SYSTEM_PROMPT = "You are a short-video social strategist who turns trends into practical creator insights."
 
-    def build_prompt(self, agent_input: AgentInput) -> list[Message]:
-        instruction = (
+    @property
+    def agent_name(self) -> str:
+        return self.AGENT_NAME
+
+    @property
+    def provider(self) -> str:
+        return self.PROVIDER
+
+    @property
+    def model(self) -> str:
+        return self.MODEL
+
+    @property
+    def api_key(self) -> str:
+        return os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+
+    @property
+    def provider_extra(self) -> dict[str, Any]:
+        return {"google_search": True}
+
+    def system_prompt(self) -> str:
+        return self.SYSTEM_PROMPT
+
+    def user_prompt(self, agent_input: AgentInput) -> str:
+        return (
             "Analyze social platform dynamics for this topic and produce a creator-ready brief.\n\n"
             "You can use web search for up-to-date signals. Cite sources or URLs in the evidence fields when available.\n\n"
             f"Topic: {agent_input.task}\n\n"
@@ -43,12 +72,6 @@ class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
             '  "risks": ["string"]\n'
             "}\n"
         )
-        messages: list[Message] = []
-        if self.config.system_prompt:
-            messages.append(Message(role=Role.SYSTEM, content=self.config.system_prompt))
-        messages.append(Message(role=Role.USER, content=instruction))
-        messages.extend(agent_input.messages)
-        return messages
 
     def parse_output(self, response: LLMResponse, agent_input: AgentInput) -> SocialResearchResult:
         parsed = parse_json_object(response.content)
