@@ -6,7 +6,6 @@ import json
 import logging
 import os
 import uuid
-from datetime import datetime, timezone
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -38,22 +37,21 @@ class Pipeline:
         run_id = uuid.uuid4().hex[:8]
         run_dir = os.path.join("output", f"run_{run_id}")
         os.makedirs(run_dir, exist_ok=True)
-        logger.info(f"📁 Run output directory: {run_dir}")
-        
-        logger.info(f"🎬 Starting pipeline '{self.name}' with {len(self.steps)} agents")
-        logger.info(f"📋 Task: {task[:100]}..." if len(task) > 100 else f"📋 Task: {task}")
-        logger.info(f"🔧 Initial context keys: {list(context.keys())}")
+        context["_run_dir"] = run_dir
+        logger.info("📁 Run output directory: %s", run_dir)
+
+        # Pre-run: let every step validate / enrich context before any tokens are spent.
+        for step in self.steps:
+            context = step.pre_run(context)
 
         for idx, step in enumerate(self.steps, 1):
-            agent_name = step.config.name
-            logger.info(f"\n{'='*60}")
-            logger.info(f"▶️  STEP {idx}/{len(self.steps)}: {agent_name.upper()}")
-            logger.info(f"{'='*60}")
-            
+            agent_name = step.agent_name
+            logger.info("▶️  STEP %s/%s: %s", idx, len(self.steps), agent_name)
+
             try:
                 output = await step.run(AgentInput(task=task, context=context))
             except Exception as exc:
-                logger.error(f"❌ STEP {idx} FAILED: {agent_name} - {exc}")
+                logger.error("❌ STEP %s FAILED: %s - %s", idx, agent_name, exc)
                 if self.config.stop_on_error:
                     raise
                 break
@@ -81,16 +79,6 @@ class Pipeline:
             parsed = output.result.model_dump() if hasattr(output.result, "model_dump") else output.result
             with open(os.path.join(step_dir, "parsed_output.json"), "w", encoding="utf-8") as handle:
                 json.dump(parsed, handle, indent=2, default=str)
-
-            logger.info(f"💾 Saved step output to {step_dir}")
-            
-            logger.info(f"✅ STEP {idx} COMPLETE: {agent_name}")
-            logger.info(f"📊 Context keys after step {idx}: {list(context.keys())}")
-
-        logger.info(f"\n{'='*60}")
-        logger.info(f"🎉 PIPELINE COMPLETE: '{self.name}'")
-        logger.info(f"📈 Completed {len(outputs)}/{len(self.steps)} agents")
-        logger.info(f"{'='*60}")
 
         summary_path = os.path.join(run_dir, "pipeline_result.json")
         with open(summary_path, "w", encoding="utf-8") as handle:

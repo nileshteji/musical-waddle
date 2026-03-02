@@ -7,22 +7,6 @@ class AgentRunError(RuntimeError):
     """Base failure type for agent runtime errors."""
 
 
-class ToolSchemaError(AgentRunError):
-    """Raised when a tool signature cannot be converted to a strict schema."""
-
-
-class ToolCollisionError(AgentRunError):
-    """Raised when two tools share the same exposed name."""
-
-
-class ToolExecutionError(AgentRunError):
-    """Raised when local tool execution fails unexpectedly."""
-
-
-class MCPConnectionError(AgentRunError):
-    """Raised when MCP server connection or operations fail."""
-
-
 class OutputParseError(AgentRunError):
     """Raised when agent output parsing fails after model completion."""
 

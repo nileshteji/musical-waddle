@@ -1,15 +1,14 @@
 # Core Context
 
-Runtime building blocks for agents and pipelines.
+Runtime building blocks for inference.
 
 Key files:
 
-- `__init__.py`: Re-exports core models, config, runtime, and pipeline APIs.
-- `agent.py`: Generic `BaseAgent` with tool-calling loop and MCP-aware dispatch.
-- `config.py`: Typed configuration for agents, MCP servers, and provider options.
-- `errors.py`: Domain-specific runtime exception hierarchy.
-- `llm.py`: Provider-routed async LLM client via `ProviderRegistry`.
-- `mcp.py`: MCP server connection manager with tool discovery and execution.
-- `models.py`: Shared message, tool, and input/output data models.
-- `pipeline.py`: Sequential pipeline orchestrator and result envelope.
-- `tool.py`: `@tool` decorator, JSON schema extraction, validation, and serialization helpers.
+- `agent.py`: minimal `BaseAgent` with `prepare_llm_request()`.
+- `models.py`: shared message/input/output/request/response models.
+- `llm.py`: LLM client delegating to brain manager.
+- `brain/handler.py`: handler protocol.
+- `brain/manager.py`: resolve + retry orchestration.
+- `brain/google_handler.py`: Gemini handler implementation.
+- `pipeline.py`: sequential pipeline orchestration.
+- `errors.py`: typed runtime errors.

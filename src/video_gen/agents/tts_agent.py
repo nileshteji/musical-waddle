@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import os
+
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
 from video_gen.core.agent import BaseAgent
-from video_gen.core.models import AgentInput, LLMResponse, Message, Role
+from video_gen.core.models import AgentInput, LLMResponse
 
 
 class TTSSegment(BaseModel):
@@ -24,10 +26,32 @@ class TTSResult(BaseModel):
 
 
 class TTSAgent(BaseAgent[TTSResult]):
-    """Prepares narration segments and voice settings for TTS rendering."""
+    AGENT_NAME = "tts_agent"
+    PROVIDER = "google"
+    MODEL = "gemini-2.5-flash"
+    SYSTEM_PROMPT = "You are a narration planner focused on clear spoken delivery and timing."
 
-    def build_prompt(self, agent_input: AgentInput) -> list[Message]:
-        instruction = (
+    @property
+    def agent_name(self) -> str:
+        return self.AGENT_NAME
+
+    @property
+    def provider(self) -> str:
+        return self.PROVIDER
+
+    @property
+    def model(self) -> str:
+        return self.MODEL
+
+    @property
+    def api_key(self) -> str:
+        return os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+
+    def system_prompt(self) -> str:
+        return self.SYSTEM_PROMPT
+
+    def user_prompt(self, agent_input: AgentInput) -> str:
+        return (
             "Prepare text-to-speech narration segments from the provided script/context.\n\n"
             f"Task: {agent_input.task}\n\n"
             f"Context:\n{context_to_json(agent_input.context)}\n\n"
@@ -39,12 +63,6 @@ class TTSAgent(BaseAgent[TTSResult]):
             '  "estimated_total_duration_sec": "number|null"\n'
             "}\n"
         )
-        messages: list[Message] = []
-        if self.config.system_prompt:
-            messages.append(Message(role=Role.SYSTEM, content=self.config.system_prompt))
-        messages.append(Message(role=Role.USER, content=instruction))
-        messages.extend(agent_input.messages)
-        return messages
 
     def parse_output(self, response: LLMResponse, agent_input: AgentInput) -> TTSResult:
         parsed = parse_json_object(response.content)

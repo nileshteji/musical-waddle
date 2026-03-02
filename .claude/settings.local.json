@@ -1,4 +1,11 @@
 {
+  "permissions": {
+    "allow": [
+      "Bash(.venv/bin/pytest:*)",
+      "Bash(python3:*)",
+      "Bash(source:*)"
+    ]
+  },
   "remote": {
     "defaultEnvironmentId": "env_01CHzoMr3W7RfEC7uXtBJ5cQ"
   }
