@@ -1,2 +1,8 @@
-short_video.py: Factory helpers to build a full 6-agent short-video pipeline with provider-specific model defaults.
-__init__.py: Public exports for pipeline factory helpers.
+# Pipelines Context
+
+Pipeline factories and wiring for the multi-agent workflow.
+
+Key files:
+
+- `short_video.py`: `build_short_video_pipeline()` with default agent ordering and model defaults.
+- `__init__.py`: Public exports for pipeline factory helpers.
