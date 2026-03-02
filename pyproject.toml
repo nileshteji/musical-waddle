@@ -1,0 +1,43 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "video-gen"
+version = "0.1.0"
+description = "Core multi-agent protocol and pipeline framework for automated video generation"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "pydantic>=2.0",
+  "openai>=1.0.0",
+  "google-genai>=1.0.0",
+  "httpx>=0.27",
+  "python-dotenv>=1.0",
+  "mcp>=1.25",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+  "pytest-asyncio>=0.23",
+]
+
+[project.scripts]
+video-gen = "video_gen.cli:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+asyncio_mode = "auto"
+log_cli = true
+log_cli_level = "INFO"
+log_cli_format = "%(asctime)s [%(levelname)s] %(name)s - %(message)s"
+log_cli_date_format = "%H:%M:%S"
+markers = [
+  "integration: marks tests that hit live LLMs or MCP servers",
+]

@@ -1,0 +1,66 @@
+"""Concrete image prompt generation agent implementation."""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+from video_gen.agents._json_utils import context_to_json, parse_json_object
+from video_gen.core.agent import BaseAgent
+from video_gen.core.models import AgentInput, LLMResponse, Message, Role
+
+
+class ImagePrompt(BaseModel):
+    scene_id: str
+    prompt: str
+    style: str
+    aspect_ratio: str = "16:9"
+    negative_prompt: str | None = None
+    duration_sec: int = 8
+
+
+class ImageGenerationResult(BaseModel):
+    topic: str
+    art_direction: str
+    prompts: list[ImagePrompt] = Field(default_factory=list)
+
+
+class ImageGeneratorAgent(BaseAgent[ImageGenerationResult]):
+    """Generates scene-level image prompts from a script/context."""
+
+    def build_prompt(self, agent_input: AgentInput) -> list[Message]:
+        script_sections = ((agent_input.context.get("script_writer") or {}).get("result") or {}).get("sections") or []
+        scene_count = int(agent_input.context.get("target_scene_count") or 0) or (
+            len(script_sections)
+            if script_sections
+            else max(4, int(round(int(agent_input.context.get("target_duration_sec", 60) or 60) / 8)))
+        )
+        instruction = (
+            "Generate high-quality video prompts for each scene in the provided context.\n"
+            "These prompts will be used to generate AI video clips (not static images).\n\n"
+            "Guidelines:\n"
+            "- Describe motion and temporal progression over 5-8 seconds.\n"
+            "- Include camera movement and cinematic framing.\n"
+            "- Keep a consistent visual style across all scenes.\n"
+            "- Enhance the script's visual_intent with concrete visual details.\n"
+            "- Keep prompts concise: 1-2 sentences, <= 60 words each.\n"
+            "- Keep art_direction concise: <= 200 characters.\n\n"
+            f"REQUIRED SCENES: {scene_count} (match the script section count)\n\n"
+            f"Task: {agent_input.task}\n\n"
+            f"Context:\n{context_to_json(agent_input.context)}\n\n"
+            "Return ONLY valid JSON with this schema:\n"
+            "{\n"
+            '  "topic": "string",\n'
+            '  "art_direction": "string",\n'
+            '  "prompts": [{"scene_id": "string", "prompt": "string", "style": "string", "aspect_ratio": "string", "negative_prompt": "string|null", "duration_sec": 8}]\n'
+            "}\n"
+        )
+        messages: list[Message] = []
+        if self.config.system_prompt:
+            messages.append(Message(role=Role.SYSTEM, content=self.config.system_prompt))
+        messages.append(Message(role=Role.USER, content=instruction))
+        messages.extend(agent_input.messages)
+        return messages
+
+    def parse_output(self, response: LLMResponse, agent_input: AgentInput) -> ImageGenerationResult:
+        parsed = parse_json_object(response.content)
+        return ImageGenerationResult.model_validate(parsed)
