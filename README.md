@@ -1,138 +1,147 @@
 # video-gen
 
-Core multi-agent pipeline framework for automated video generation.
+Multi-agent pipeline for planning and generating short videos, with optional video generation backends (Seedance or Google Veo).
 
-## What is implemented
+## What it does
 
-- Multi-agent execution runtime with tool-calling and MCP support.
-- LLM runtime uses official provider SDKs directly (`openai` + `anthropic`) instead of a unified proxy wrapper.
-- Concrete agents for:
-  - Topic research
-  - Social trend research
-  - Script writing
-  - TTS planning
-  - Image prompt generation
-  - Final video assembly planning
-- Full pipeline factory: `build_short_video_pipeline()`.
-- Product-layer services for:
-  - Provider account linking (`openai`, `anthropic`)
-  - OAuth session scaffolding
-  - App subscription plans and quota checks
+- Runs a multi-agent workflow: topic research, social research, script, TTS plan, image prompts, and assembly plan.
+- Produces a structured JSON output and optional HTML task dashboard.
+- Can submit video generation to Seedance or Veo after planning.
 
-## Provider account linking
+## Requirements
 
-This repo supports two auth modes per provider:
+- Python 3.11+
+- (Optional) `ffmpeg` on PATH if you use Veo multi-clip concatenation.
 
-- `api_key`
-- `oauth_subscription`
+## Setup
 
-CLI defaults to `oauth_subscription` mode for both OpenAI and Anthropic and accepts:
-
-- `OPENAI_OAUTH_SUBSCRIPTION_TOKEN`
-- `ANTHROPIC_OAUTH_SUBSCRIPTION_TOKEN`
-
-You can switch a provider back to API keys with `--openai-auth-mode api_key` / `--anthropic-auth-mode api_key`.
-
-## Quick usage
-
-```python
-from video_gen.pipelines import build_short_video_pipeline
-from video_gen.product import AccountLinkingService, Provider, SubscriptionService
-
-linking = AccountLinkingService()
-sub = SubscriptionService()
-
-linking.connect_with_api_key("user-123", Provider.OPENAI, "sk-...")
-linking.connect_with_api_key("user-123", Provider.ANTHROPIC, "sk-ant-...")
-sub.validate_video_request("user-123", desired_duration_sec=60)
-
-pipeline = build_short_video_pipeline()
-```
-
-## Direct CLI command
-
-After install (`pip install -e '.[dev]'`), run:
-
-Interactive terminal UI (recommended):
+1) Create and activate a virtual environment
 
 ```bash
-video-gen ui
+python3.11 -m venv .venv
+source .venv/bin/activate
 ```
 
-This walks you through user id, topic, auth mode, subscription plan, per-agent model selection, and Seedance settings.
+2) Install dependencies
+
+```bash
+pip install -e .
+```
+
+3) Configure environment variables
+
+```bash
+cp .env.example .env
+```
+
+Edit `.env` and set at least one of:
+
+- `GOOGLE_API_KEY` (for Gemini-based agents)
+- `GEMINI_API_KEY` (alternative name for the same key)
+
+Optional:
+
+- `SEEDANCE_API_KEY` (for Seedance video generation)
+- `VEO_API_KEY` (for Veo video generation)
+
+## Quick start (planning only)
 
 ```bash
 video-gen \
-  --user-id user-123 \
   --topic "Make a 60s video about AI agents" \
-  --plan pro \
+  --duration-sec 60
+```
+
+This runs the agent pipeline and prints a JSON summary. Outputs are written under `output/` or the run directory shown in logs.
+
+## Optional task dashboard
+
+```bash
+video-gen \
+  --topic "Make a 60s video about AI agents" \
   --duration-sec 60 \
-  --openai-oauth-subscription-token "openai-oauth-sub-..." \
-  --anthropic-oauth-subscription-token "anthropic-oauth-sub-..." \
+  --ui
+```
+
+The HTML dashboard is written to `output/tasks-ui.html` by default and opens automatically (disable with `--no-browser`).
+
+## Video providers
+
+### 1) None (default)
+
+Use this to only run planning agents.
+
+```bash
+video-gen --topic "AI agents" --duration-sec 60 --video-provider none
+```
+
+### 2) Seedance
+
+```bash
+video-gen \
+  --topic "AI agents" \
+  --duration-sec 60 \
+  --video-provider seedance \
   --seedance-api-key "seedance-..."
 ```
 
-You can also pass keys via environment variables:
-
-```bash
-export OPENAI_OAUTH_SUBSCRIPTION_TOKEN="openai-oauth-sub-..."
-export ANTHROPIC_OAUTH_SUBSCRIPTION_TOKEN="anthropic-oauth-sub-..."
-video-gen --user-id user-123 --topic "AI agents" --plan pro
-```
-
-Optional model overrides:
+Seedance base URL and path can be overridden:
 
 ```bash
 video-gen \
-  --user-id user-123 \
   --topic "AI agents" \
-  --topic-model openai/gpt-4.1 \
-  --social-model anthropic/claude-sonnet-4-20250514 \
-  --script-model openai/gpt-4.1 \
-  --tts-model openai/gpt-4.1-mini \
-  --image-model openai/gpt-4.1-mini \
-  --assembly-model anthropic/claude-sonnet-4-20250514 \
-  --model script_writer=anthropic/claude-sonnet-4-20250514 \
-  --model topic_researcher=openai/gpt-4.1
-```
-
-Seedance is the default video provider. To disable external video submit and only run planning agents:
-
-```bash
-video-gen --user-id user-123 --topic "AI agents" --video-provider none
-```
-
-Seedance endpoint can be customized if your account uses a different base URL/path:
-
-```bash
-video-gen \
-  --user-id user-123 \
-  --topic "AI agents" \
-  --seedance-api-key "seedance-..." \
+  --duration-sec 60 \
+  --video-provider seedance \
   --seedance-base-url "https://api.seedance.ai" \
   --seedance-submit-path "/v1/videos"
 ```
 
-## OAuth authorize first (Actions setup)
-
-Run a local OAuth server:
+### 3) Google Veo
 
 ```bash
-video-gen oauth-server \
-  --client-id "your-client-id" \
-  --client-secret "your-client-secret" \
-  --host 127.0.0.1 \
-  --port 8787
+video-gen \
+  --topic "AI agents" \
+  --duration-sec 16 \
+  --video-provider veo \
+  --veo-api-key "your-google-key" \
+  --veo-model "veo-2.0-generate-001" \
+  --veo-aspect-ratio "16:9"
 ```
 
-Use these values in GPT Actions OAuth config:
+Veo duration rules:
 
-- Authorization URL: `http://127.0.0.1:8787/oauth/authorize`
-- Token URL: `http://127.0.0.1:8787/oauth/token`
+- Each clip must be 5–8 seconds.
+- Total duration must be a sum of 5/6/8-second clips (up to 3 clips).
 
-Callback URL allowed in your OAuth app:
+If you request a duration that cannot be split into 5/6/8-second clips, the CLI will error with a clear message.
 
-- `https://chat.openai.com/aip/{g-YOUR-GPT-ID}/oauth/callback`
-- `https://chatgpt.com/aip/{g-YOUR-GPT-ID}/oauth/callback`
+## Model overrides
 
-This server enforces `state` and supports authorization-code exchange payload shape used by Actions.
+Override individual agent models:
+
+```bash
+video-gen \
+  --topic "AI agents" \
+  --duration-sec 60 \
+  --topic-model gemini-2.0-flash \
+  --script-model gemini-2.0-pro \
+  --image-model gemini-2.0-flash
+```
+
+Or with repeated `--model` flags:
+
+```bash
+video-gen \
+  --topic "AI agents" \
+  --duration-sec 60 \
+  --model script_writer=gemini-2.0-pro \
+  --model topic_researcher=gemini-2.0-flash
+```
+
+## Tests
+
+```bash
+pytest
+```
+
+Integration tests that hit real providers are marked with `integration`.
