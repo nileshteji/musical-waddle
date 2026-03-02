@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import pytest
+
 from video_gen.agents import (
     ImageGeneratorAgent,
     ScriptWriterAgent,
     SocialResearcherAgent,
     TTSAgent,
     TopicResearcherAgent,
+    VeoFrameForgeAgent,
     VideoAssemblerAgent,
 )
 from video_gen.core.models import AgentInput, LLMResponse
