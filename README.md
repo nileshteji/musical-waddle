@@ -24,10 +24,13 @@ pip install -e .
 
 ## Environment
 
-Set at least one:
+For current built-in text agents, set:
 
-- `GOOGLE_API_KEY`
-- `GEMINI_API_KEY`
+- `OPENAI_API_KEY`
+
+Optional additional text backend key:
+
+- `ANTHROPIC_API_KEY`
 
 Optional for video backends:
 
@@ -47,7 +50,7 @@ video-gen \
   --topic "AI agents" \
   --duration-sec 16 \
   --video-provider veo \
-  --veo-api-key "your-google-key"
+  --veo-api-key "your-veo-key"
 ```
 
 ## Run with Seedance through FrameForge
@@ -79,13 +82,25 @@ Run API server:
 ```bash
 export MONGO_URI="mongodb://localhost:27017"
 export MONGO_DB_NAME="video_gen"
-uvicorn video_gen.api.main:app --reload --port 8000
+uvicorn api.main:app --reload --port 8000
 ```
 
 Open API docs:
 
 ```text
 http://localhost:8000/docs
+```
+
+When frontend production assets are available (for example via `Dockerfile.api`), the API root serves the React Kanban app:
+
+```text
+http://localhost:8000/
+```
+
+Legacy static fallback UI:
+
+```text
+http://localhost:8000/legacy
 ```
 
 Optional: force-seed default stage graph (idempotent):

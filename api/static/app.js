@@ -4,6 +4,12 @@ const state = {
   stageOrder: [],
   stageGraph: {},
   task: null,
+  dragging: {
+    type: null,
+    taskId: null,
+    stage: null,
+  },
+  boardTasksById: {},
   pollMs: 5000,
   history: {
     page: 1,
@@ -16,6 +22,36 @@ const state = {
 
 function taskId() {
   return $("task-id").value.trim();
+}
+
+function slugify(value) {
+  return String(value || "task")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/(^-|-$)/g, "")
+    .slice(0, 20) || "task";
+}
+
+function randomToken() {
+  if (window.crypto && window.crypto.getRandomValues) {
+    const bytes = new Uint8Array(3);
+    window.crypto.getRandomValues(bytes);
+    return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  return Math.floor(Math.random() * 0xffffff).toString(16).padStart(6, "0");
+}
+
+function generateTaskId(title) {
+  const now = new Date();
+  const stamp = [
+    now.getFullYear(),
+    String(now.getMonth() + 1).padStart(2, "0"),
+    String(now.getDate()).padStart(2, "0"),
+    String(now.getHours()).padStart(2, "0"),
+    String(now.getMinutes()).padStart(2, "0"),
+    String(now.getSeconds()).padStart(2, "0"),
+  ].join("");
+  return `${slugify(title)}-${stamp}-${randomToken()}`;
 }
 
 function setPill(el, text, mode = "idle") {
@@ -35,6 +71,12 @@ function setResponse(data) {
 function setPollingState(text, mode) {
   setPill($("poll-status"), text, mode);
   $("last-sync").textContent = `Last sync: ${nowStamp()}`;
+}
+
+function updateDragContext(text) {
+  const el = $("drag-context");
+  if (!el) return;
+  el.textContent = text || "Drag a stage or task card into a zone.";
 }
 
 function stageSummary(task, stage) {
@@ -87,6 +129,7 @@ function renderBoard(task) {
 
     const card = document.createElement("article");
     card.className = cls.join(" ");
+    card.draggable = true;
     card.innerHTML = `
       <div class="stage-name">${stage}</div>
       <div class="stage-tags">
@@ -96,6 +139,18 @@ function renderBoard(task) {
       <div class="stage-mini">attempt ${info.latest_attempt_no || 0}</div>
       <div class="stage-mini">${missing.length ? `needs: ${missing.join(", ")}` : "ready"}</div>
     `;
+    card.addEventListener("dragstart", (event) => {
+      const payload = JSON.stringify({ type: "stage", stage });
+      event.dataTransfer.setData("application/json", payload);
+      event.dataTransfer.setData("text/plain", payload);
+      event.dataTransfer.effectAllowed = "move";
+      state.dragging = { type: "stage", taskId: taskId(), stage };
+      updateDragContext(`Dragging stage: ${stage}`);
+    });
+    card.addEventListener("dragend", () => {
+      state.dragging = { type: null, taskId: null, stage: null };
+      updateDragContext("");
+    });
     container.appendChild(card);
   }
 
@@ -189,6 +244,7 @@ function updateNextStep(task) {
 function renderHistory(tasks) {
   const container = $("history-list");
   container.innerHTML = "";
+  state.boardTasksById = {};
 
   if (!tasks.length) {
     container.innerHTML = `<div class="history-empty">No tasks found yet.</div>`;
@@ -196,10 +252,12 @@ function renderHistory(tasks) {
   }
 
   for (const task of tasks) {
+    state.boardTasksById[task.task_id] = task;
     const item = document.createElement("button");
     item.className = "history-item";
     const active = task.task_id === taskId() ? "active" : "";
     item.classList.add(active);
+    item.draggable = true;
 
     item.innerHTML = `
       <div class="history-head">
@@ -217,13 +275,27 @@ function renderHistory(tasks) {
       refreshTaskViews().catch(setResponse);
     });
 
+    item.addEventListener("dragstart", (event) => {
+      const payload = JSON.stringify({ type: "task", taskId: task.task_id });
+      event.dataTransfer.setData("application/json", payload);
+      event.dataTransfer.setData("text/plain", payload);
+      event.dataTransfer.effectAllowed = "move";
+      state.dragging = { type: "task", taskId: task.task_id, stage: null };
+      updateDragContext(`Dragging task: ${task.task_id}`);
+    });
+    item.addEventListener("dragend", () => {
+      state.dragging = { type: null, taskId: null, stage: null };
+      updateDragContext("");
+    });
+
     container.appendChild(item);
   }
 }
 
-async function apiCommand(action, { stage = null, attempt = null, data = {} } = {}) {
+async function apiCommand(action, { taskIdOverride = null, stage = null, attempt = null, data = {} } = {}) {
   const params = new URLSearchParams({ action });
-  if (taskId()) params.set("task_id", taskId());
+  const currentTaskId = taskIdOverride || taskId();
+  if (currentTaskId) params.set("task_id", currentTaskId);
   if (stage) params.set("stage", stage);
   if (attempt) params.set("attempt", attempt);
 
@@ -250,6 +322,147 @@ async function apiRead(view, { stage = null, limit = 100, cursor = null } = {}) 
   const body = await res.json();
   if (!res.ok) throw body;
   return body;
+}
+
+function parseDragPayload(event) {
+  const raw = event.dataTransfer.getData("application/json") || event.dataTransfer.getData("text/plain");
+  if (!raw) return null;
+  try {
+    return JSON.parse(raw);
+  } catch {
+    return null;
+  }
+}
+
+async function ensureTaskLoaded(targetTaskId) {
+  if (!targetTaskId) return;
+  if (taskId() === targetTaskId) return;
+
+  const row = state.boardTasksById[targetTaskId];
+  $("task-id").value = targetTaskId;
+  if (row) {
+    $("task-title").value = row.title || targetTaskId;
+    $("task-prompt").value = row.task_prompt || "";
+  }
+  await refreshTaskViews({ silent: true });
+}
+
+function resolveDroppedStage(payload) {
+  if (payload?.type === "stage" && payload.stage) return payload.stage;
+  if (payload?.type === "task") {
+    const row = state.boardTasksById[payload.taskId];
+    if (row?.current_stage) return row.current_stage;
+  }
+  return state.task?.current_stage || "";
+}
+
+async function postDropSync(result) {
+  if (result) setResponse(result);
+  await refreshTaskViews({ silent: true });
+  await loadHistory({ direction: "stay", silent: true });
+  setPollingState(`Live (${state.pollMs / 1000}s)`, "ok");
+}
+
+async function runDropZoneAction(zoneId, payload) {
+  if (!payload || !payload.type) {
+    throw { code: "DROP_PAYLOAD_MISSING", message: "Drag a task or stage card first." };
+  }
+
+  if (payload.type === "task" && payload.taskId) {
+    await ensureTaskLoaded(payload.taskId);
+  }
+
+  if (zoneId === "drop-load-task") {
+    if (payload.type !== "task") {
+      throw { code: "DROP_INVALID_SOURCE", message: "Load Task requires a task card from history." };
+    }
+    await ensureTaskLoaded(payload.taskId);
+    setResponse({ ok: true, loaded_task_id: payload.taskId });
+    return;
+  }
+
+  const stage = resolveDroppedStage(payload);
+  if (!stage && zoneId !== "drop-advance-task") {
+    throw { code: "DROP_STAGE_REQUIRED", message: "A stage is required for this drop action." };
+  }
+
+  if (zoneId === "drop-run-stage") {
+    const result = await apiCommand("run_stage", { stage });
+    await postDropSync(result);
+    return;
+  }
+
+  if (zoneId === "drop-approve-stage") {
+    const result = await apiCommand("review_stage", {
+      stage,
+      attempt: "latest",
+      data: { decision: "approved", note: "Approved via drag and drop." },
+    });
+    await postDropSync(result);
+    return;
+  }
+
+  if (zoneId === "drop-request-changes") {
+    const note = window.prompt("Add review note for requested changes:");
+    if (!note || !note.trim()) {
+      throw { code: "DROP_NOTE_REQUIRED", message: "A review note is required for request changes." };
+    }
+    const result = await apiCommand("review_stage", {
+      stage,
+      attempt: "latest",
+      data: { decision: "changes_requested", note: note.trim() },
+    });
+    await postDropSync(result);
+    return;
+  }
+
+  if (zoneId === "drop-advance-task") {
+    if (payload.type === "stage" && stage !== state.task?.current_stage) {
+      throw {
+        code: "DROP_INVALID_STAGE",
+        message: `Only current stage (${state.task?.current_stage || "-"}) can advance the task.`,
+      };
+    }
+    const result = await apiCommand("advance_stage");
+    await postDropSync(result);
+  }
+}
+
+function setupDropZones() {
+  const zoneIds = [
+    "drop-load-task",
+    "drop-run-stage",
+    "drop-approve-stage",
+    "drop-request-changes",
+    "drop-advance-task",
+  ];
+
+  for (const zoneId of zoneIds) {
+    const zone = $(zoneId);
+    if (!zone) continue;
+    zone.addEventListener("dragover", (event) => {
+      event.preventDefault();
+      zone.classList.add("over");
+    });
+    zone.addEventListener("dragleave", () => {
+      zone.classList.remove("over");
+    });
+    zone.addEventListener("drop", (event) => {
+      event.preventDefault();
+      zone.classList.remove("over");
+      setPollingState("Applying drop action...", "running");
+      const payload = parseDragPayload(event) || state.dragging;
+      runDropZoneAction(zoneId, payload)
+        .catch((err) => {
+          setPollingState("Drop action error", "warn");
+          setResponse(err);
+        })
+        .finally(() => {
+          state.dragging = { type: null, taskId: null, stage: null };
+          updateDragContext("");
+        });
+    });
+  }
 }
 
 async function loadConfig() {
@@ -331,21 +544,42 @@ async function refreshTaskViews({ silent = true } = {}) {
 }
 
 async function createOrLoadTask() {
+  const title = $("task-title").value.trim() || "Untitled task";
+  const taskPrompt = $("task-prompt").value.trim();
+  if (!taskPrompt) {
+    throw { code: "TASK_PROMPT_REQUIRED", message: "Prompt is required to create a task." };
+  }
+
   const payload = {
-    title: $("task-title").value.trim(),
-    task_prompt: $("task-prompt").value.trim(),
+    title,
+    task_prompt: taskPrompt,
     initial_context: {
       target_duration_sec: 30,
       creative_intent: "performance ad",
       campaign_goal: "signups",
     },
     brand_questionnaire_answers: {
-      brand_name: $("task-title").value.trim(),
+      brand_name: title,
       brand_colors_hex_and_names: ["#0EA5E9 Sky Blue", "#111827 Charcoal"],
     },
   };
 
-  const result = await apiCommand("create_task", { data: payload });
+  let result = null;
+  let createdTaskId = "";
+  let created = false;
+  for (let i = 0; i < 3; i += 1) {
+    createdTaskId = generateTaskId(title);
+    result = await apiCommand("create_task", { taskIdOverride: createdTaskId, data: payload });
+    if (result?.result?.created !== false) {
+      created = true;
+      break;
+    }
+  }
+  if (!created) {
+    throw { code: "TASK_ID_GENERATION_FAILED", message: "Could not generate a unique task id. Please retry." };
+  }
+  $("task-id").value = createdTaskId;
+
   setResponse(result);
   await refreshTaskViews({ silent: true });
   await loadHistory({ direction: "reset", silent: true });
@@ -444,6 +678,8 @@ $("history-next").addEventListener("click", () => loadHistory({ direction: "next
 (async function init() {
   try {
     setPollingState("Bootstrapping...", "running");
+    setupDropZones();
+    updateDragContext("");
     await apiCommand("bootstrap", { data: {} });
     await loadConfig();
     await loadHistory({ direction: "reset", silent: true });

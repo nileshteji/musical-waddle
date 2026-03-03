@@ -73,6 +73,7 @@ class StageAttemptsRepo:
         parsed_output: Any,
         raw_response: Any,
         metadata: dict[str, Any],
+        artifact_refs: list[dict[str, Any]] | None = None,
     ) -> None:
         now = datetime.now(timezone.utc)
         await self._col.update_one(
@@ -83,6 +84,7 @@ class StageAttemptsRepo:
                     "parsed_output": parsed_output,
                     "raw_response_inline": raw_response,
                     "metadata": metadata,
+                    "artifact_refs": artifact_refs or [],
                     "finished_at": now,
                     "updated_at": now,
                 }

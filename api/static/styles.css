@@ -200,6 +200,96 @@ button.secondary {
   gap: 0.6rem;
 }
 
+.history-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.history-list {
+  margin-top: 0.72rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.58rem;
+}
+
+.history-item {
+  text-align: left;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #fff;
+  color: var(--ink);
+  padding: 0.7rem;
+}
+
+.history-item:hover {
+  box-shadow: inset 0 0 0 1px rgba(0, 109, 119, 0.2);
+}
+
+.history-item.active {
+  border-color: rgba(0, 109, 119, 0.45);
+  box-shadow: inset 0 0 0 1px rgba(0, 109, 119, 0.22);
+}
+
+.history-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.history-title {
+  margin-top: 0.35rem;
+  font-weight: 600;
+}
+
+.history-meta {
+  margin-top: 0.28rem;
+  font-size: 0.78rem;
+  color: var(--ink-muted);
+  font-family: "IBM Plex Mono", monospace;
+}
+
+.history-empty {
+  border: 1px dashed var(--line);
+  border-radius: 10px;
+  padding: 0.7rem;
+  color: var(--ink-muted);
+}
+
+.drag-panel h2 {
+  margin: 0;
+}
+
+.drop-grid {
+  margin-top: 0.74rem;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.62rem;
+}
+
+.drop-zone {
+  border: 1.5px dashed rgba(18, 35, 36, 0.3);
+  border-radius: 12px;
+  background: #fff;
+  padding: 0.7rem;
+  min-height: 86px;
+  display: grid;
+  gap: 0.28rem;
+}
+
+.drop-title {
+  font-size: 0.9rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.drop-zone.over {
+  border-color: var(--teal);
+  box-shadow: inset 0 0 0 1px rgba(0, 109, 119, 0.24);
+  background: linear-gradient(180deg, #ffffff, #f1fbfb);
+}
+
 .board-panel h2,
 .actions-panel h2,
 .timeline-panel h2 {
@@ -345,6 +435,10 @@ button.secondary {
   .next-actions {
     justify-content: flex-start;
   }
+
+  .drop-grid {
+    grid-template-columns: 1fr 1fr;
+  }
 }
 
 @media (max-width: 640px) {
@@ -368,5 +462,13 @@ button.secondary {
 
   label.wide {
     grid-column: span 1;
+  }
+
+  .drop-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .history-list {
+    grid-template-columns: 1fr;
   }
 }

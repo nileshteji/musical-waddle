@@ -10,15 +10,28 @@ from pydantic import BaseModel, Field
 ActionLiteral = Literal[
     "bootstrap",
     "create_task",
+    "update_task",
     "validate_stage",
     "run_stage",
+    "dispatch_task",
     "add_feedback",
     "review_stage",
     "reopen_stage",
     "advance_stage",
 ]
 
-ViewLiteral = Literal["summary", "stage", "attempts", "timeline", "board", "config"]
+ViewLiteral = Literal[
+    "summary",
+    "stage",
+    "attempts",
+    "timeline",
+    "board",
+    "config",
+    "workspace",
+    "feedback",
+    "kanban",
+    "task_detail",
+]
 
 
 class CommandPayload(BaseModel):

@@ -2,42 +2,49 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 from typing import Any
 
 from video_gen.frameforge.models import VideoInferRequest, VideoInferResult
-from video_gen.providers import ProviderConfig, ProviderRegistry
 from video_gen.tools.veo import concatenate_clips
+
+try:
+    from google import genai
+    from google.genai import types
+except Exception:  # pragma: no cover - dependency/runtime guard
+    genai = None  # type: ignore[assignment]
+    types = None  # type: ignore[assignment]
 
 
 class VeoFrameForgeHandler:
     name = "veo"
+    _default_model = "veo-2.0-generate-001"
 
     def supports(self, request: VideoInferRequest) -> bool:
         return request.provider == "veo"
 
     async def submit(self, request: VideoInferRequest) -> VideoInferResult:
-        provider = ProviderRegistry.create(
-            "veo",
-            ProviderConfig(
-                api_key=request.api_key,
-                model=request.model or "veo-2.0-generate-001",
-                extra_options={
-                    "poll_interval": request.poll_interval_sec,
-                    "max_poll_time": request.timeout_sec,
-                    **request.provider_extra,
-                },
-            ),
-        )
+        if genai is None or types is None:
+            raise RuntimeError("google-genai SDK is not installed")
 
         scenes = request.prompt_bundle.get("scenes") or []
         if not scenes:
             raise ValueError("No scenes found for Veo generation")
 
-        response = await provider.generate_multi_clip(
+        client = genai.Client(
+            api_key=request.api_key,
+            http_options={"api_version": "v1beta"},
+        )
+        response = await self._generate_multi_clip(
+            client=client,
+            model=request.model or self._default_model,
             scenes=scenes,
             aspect_ratio=request.prompt_bundle.get("aspect_ratio", "16:9"),
             output_dir=request.output_dir,
+            poll_interval=request.poll_interval_sec,
+            max_poll_time=request.timeout_sec,
+            person_generation=request.provider_extra.get("person_generation", "allow_all"),
         )
 
         clip_paths: list[str] = []
@@ -57,7 +64,7 @@ class VeoFrameForgeHandler:
         )
 
     async def wait(self, result: VideoInferResult, request: VideoInferRequest) -> VideoInferResult:
-        # VeoProvider already polls internally.
+        # Veo submission already blocks until generation completes.
         return result
 
     async def finalize(self, result: VideoInferResult, request: VideoInferRequest) -> VideoInferResult:
@@ -92,3 +99,120 @@ class VeoFrameForgeHandler:
             metadata=result.metadata,
             raw_response=result.raw_response,
         )
+
+    async def _generate_multi_clip(
+        self,
+        client: Any,
+        model: str,
+        scenes: list[dict[str, Any]],
+        aspect_ratio: str,
+        output_dir: str,
+        poll_interval: float,
+        max_poll_time: float,
+        person_generation: str,
+    ) -> dict[str, Any]:
+        if not scenes:
+            raise ValueError("No scenes provided for video generation")
+
+        os.makedirs(output_dir, exist_ok=True)
+
+        async def _generate_one(idx: int, scene: dict[str, Any]) -> dict[str, Any]:
+            return await self._generate_video(
+                client=client,
+                model=model,
+                prompt=scene.get("prompt", ""),
+                duration_seconds=int(scene.get("duration_seconds", 8) or 8),
+                aspect_ratio=aspect_ratio,
+                output_dir=output_dir,
+                filename_prefix=f"scene_{idx}",
+                poll_interval=poll_interval,
+                max_poll_time=max_poll_time,
+                person_generation=person_generation,
+            )
+
+        results = await asyncio.gather(*[_generate_one(i, scene) for i, scene in enumerate(scenes)])
+        return {
+            "clip_count": len(results),
+            "clips": results,
+            "output_dir": output_dir,
+        }
+
+    async def _generate_video(
+        self,
+        client: Any,
+        model: str,
+        prompt: str,
+        duration_seconds: int,
+        aspect_ratio: str,
+        output_dir: str,
+        filename_prefix: str,
+        poll_interval: float,
+        max_poll_time: float,
+        person_generation: str,
+    ) -> dict[str, Any]:
+        if types is None:
+            raise RuntimeError("google-genai SDK is not installed")
+
+        if duration_seconds < 5:
+            duration_seconds = 5
+        elif duration_seconds > 8:
+            duration_seconds = 8
+
+        config = types.GenerateVideosConfig(
+            person_generation=person_generation,
+            aspect_ratio=aspect_ratio,
+            number_of_videos=1,
+            duration_seconds=duration_seconds,
+            resolution="720p",
+        )
+
+        source_type = getattr(types, "GenerateVideosSource", None) or getattr(types, "VideoGenerationSource", None)
+        if source_type:
+            operation = client.models.generate_videos(
+                model=model,
+                source=source_type(prompt=prompt),
+                config=config,
+            )
+        else:
+            operation = client.models.generate_videos(
+                model=model,
+                prompt=prompt,
+                config=config,
+            )
+
+        start_time = asyncio.get_event_loop().time()
+        while not operation.done:
+            await asyncio.sleep(poll_interval)
+            operation = client.operations.get(operation)
+
+            elapsed = asyncio.get_event_loop().time() - start_time
+            if elapsed > max_poll_time:
+                raise TimeoutError(f"Video generation timed out after {elapsed}s")
+
+        result = operation.result
+        if not result or not result.generated_videos:
+            raise ValueError("No video was generated")
+
+        videos: list[dict[str, Any]] = []
+        for i, generated_video in enumerate(result.generated_videos):
+            client.files.download(file=generated_video.video)
+            filename = f"{filename_prefix}_{i}.mp4"
+            filepath = os.path.join(output_dir, filename)
+            generated_video.video.save(filepath)
+            videos.append(
+                {
+                    "index": i,
+                    "filepath": filepath,
+                    "uri": getattr(generated_video.video, "uri", None),
+                }
+            )
+
+        return {
+            "model": model,
+            "prompt": prompt,
+            "duration_seconds": duration_seconds,
+            "aspect_ratio": aspect_ratio,
+            "resolution": "720p",
+            "videos": videos,
+            "video_count": len(videos),
+        }

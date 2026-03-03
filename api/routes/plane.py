@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import APIRouter, HTTPException, Query, Request
 
-from video_gen.api.schemas import ActionLiteral, CommandPayload, PlaneResponse, ViewLiteral
+from api.schemas import ActionLiteral, CommandPayload, PlaneResponse, ViewLiteral
 from video_gen.services.errors import NotFoundError, PlaneError, ValidationError
 
 router = APIRouter(prefix="/v1/plane", tags=["plane"])
@@ -40,7 +40,12 @@ async def command(
             detail={"code": exc.code, "message": exc.message, **exc.details},
         ) from exc
     except ValidationError as exc:
-        status = 409 if exc.code == "STAGE_PREREQUISITES_MISSING" else 422
+        conflict_codes = {
+            "STAGE_PREREQUISITES_MISSING",
+            "PREREQUISITE_RUNNING",
+            "STAGE_ALREADY_RUNNING",
+        }
+        status = 409 if exc.code in conflict_codes else 422
         raise HTTPException(
             status_code=status,
             detail={"code": exc.code, "message": exc.message, **exc.details},
@@ -58,6 +63,7 @@ async def read_task(
     view: ViewLiteral = Query(default="summary"),
     task_id: str | None = Query(default=None),
     stage: str | None = Query(default=None),
+    attempt: str | None = Query(default=None),
     limit: int = Query(default=100, ge=1, le=500),
     cursor: str | None = Query(default=None),
 ) -> dict[str, Any]:
@@ -67,6 +73,7 @@ async def read_task(
             view=view,
             task_id=task_id,
             stage=stage,
+            attempt=attempt,
             limit=limit,
             cursor=cursor,
         )
@@ -76,7 +83,12 @@ async def read_task(
             detail={"code": exc.code, "message": exc.message, **exc.details},
         ) from exc
     except ValidationError as exc:
-        status = 409 if exc.code == "STAGE_PREREQUISITES_MISSING" else 422
+        conflict_codes = {
+            "STAGE_PREREQUISITES_MISSING",
+            "PREREQUISITE_RUNNING",
+            "STAGE_ALREADY_RUNNING",
+        }
+        status = 409 if exc.code in conflict_codes else 422
         raise HTTPException(
             status_code=status,
             detail={"code": exc.code, "message": exc.message, **exc.details},

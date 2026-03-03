@@ -3,13 +3,12 @@
 from __future__ import annotations
 
 import json
-import os
-from typing import Any
 
 from pydantic import BaseModel, Field
 
 from video_gen.core.agent import BaseAgent
-from video_gen.core.models import AgentInput, LLMResponse
+from video_gen.core.env import get_env
+from video_gen.core.models import AgentInput, LLMResponse, LLMTool
 
 
 class ResearchSource(BaseModel):
@@ -29,8 +28,8 @@ class TopicResearchResult(BaseModel):
 
 class TopicResearcherAgent(BaseAgent[TopicResearchResult]):
     AGENT_NAME = "topic_researcher"
-    PROVIDER = "google"
-    MODEL = "gemini-3-pro-preview"
+    PROVIDER = "openai"
+    MODEL = "gpt-4o-mini"
     SYSTEM_PROMPT = "You are a rigorous topic researcher for short-form video creators."
 
     @property
@@ -47,11 +46,11 @@ class TopicResearcherAgent(BaseAgent[TopicResearchResult]):
 
     @property
     def api_key(self) -> str:
-        return os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+        return get_env("OPENAI_API_KEY")
 
     @property
-    def provider_extra(self) -> dict[str, Any]:
-        return {"google_search": True}
+    def enabled_tools(self) -> list[LLMTool]:
+        return [LLMTool.SEARCH]
 
     def system_prompt(self) -> str:
         return self.SYSTEM_PROMPT

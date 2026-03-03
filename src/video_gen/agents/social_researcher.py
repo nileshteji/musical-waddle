@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import os
-from typing import Any
-
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
 from video_gen.core.agent import BaseAgent
-from video_gen.core.models import AgentInput, LLMResponse
+from video_gen.core.env import get_env
+from video_gen.core.models import AgentInput, LLMResponse, LLMTool
 
 
 class PlatformInsight(BaseModel):
@@ -29,8 +27,8 @@ class SocialResearchResult(BaseModel):
 
 class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
     AGENT_NAME = "social_researcher"
-    PROVIDER = "google"
-    MODEL = "gemini-3-pro-preview"
+    PROVIDER = "openai"
+    MODEL = "gpt-4o-mini"
     SYSTEM_PROMPT = "You are a short-video social strategist who turns trends into practical creator insights."
 
     @property
@@ -47,11 +45,11 @@ class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
 
     @property
     def api_key(self) -> str:
-        return os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+        return get_env("OPENAI_API_KEY")
 
     @property
-    def provider_extra(self) -> dict[str, Any]:
-        return {"google_search": True}
+    def enabled_tools(self) -> list[LLMTool]:
+        return [LLMTool.SEARCH]
 
     def system_prompt(self) -> str:
         return self.SYSTEM_PROMPT

@@ -5,19 +5,21 @@ from __future__ import annotations
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from dotenv import load_dotenv
 
-from video_gen.api.routes.plane import router as plane_router
+from api.routes.plane import router as plane_router
+from video_gen.core.env import bootstrap_env
 from video_gen.services.plane_engine import PlaneEngine
 from video_gen.storage.mongo import MongoStore, load_mongo_settings
 from video_gen.storage.repos import FeedbackRepo, StageAttemptsRepo, StageGraphRepo, TaskEventsRepo, TasksRepo
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
-load_dotenv()
+FRONTEND_DIST_DIR = Path(__file__).resolve().parents[1] / "frontend" / "dist"
+ARTIFACTS_DIR = Path(__file__).resolve().parents[1] / "output"
+bootstrap_env()
 
 
 @asynccontextmanager
@@ -54,8 +56,30 @@ app.add_middleware(
 )
 app.include_router(plane_router)
 app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+app.mount("/artifacts", StaticFiles(directory=str(ARTIFACTS_DIR), check_dir=False), name="artifacts")
+if (FRONTEND_DIST_DIR / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST_DIR / "assets")), name="assets")
+
+
+def _frontend_index_path() -> Path:
+    dist_index = FRONTEND_DIST_DIR / "index.html"
+    if dist_index.exists():
+        return dist_index
+    return STATIC_DIR / "index.html"
 
 
 @app.get("/", include_in_schema=False)
 async def index() -> FileResponse:
+    return FileResponse(_frontend_index_path())
+
+
+@app.get("/legacy", include_in_schema=False)
+async def legacy_index() -> FileResponse:
     return FileResponse(STATIC_DIR / "index.html")
+
+
+@app.get("/{full_path:path}", include_in_schema=False)
+async def spa_fallback(full_path: str) -> FileResponse:
+    if full_path.startswith(("v1/", "docs", "redoc", "openapi.json", "static/", "artifacts/", "legacy", "assets/")):
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(_frontend_index_path())

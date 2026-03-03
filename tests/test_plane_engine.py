@@ -73,11 +73,20 @@ class InMemoryTasksRepo:
         self.tasks[task_id]["stage_summary"][stage].update(summary_updates)
         self.tasks[task_id]["updated_at"] = datetime.now(timezone.utc)
 
-    async def list_tasks(self, *, limit: int = 50, cursor_task_id: str | None = None) -> list[dict[str, Any]]:
-        ordered = sorted(self.tasks.values(), key=lambda d: d["task_id"])
-        if cursor_task_id:
-            ordered = [doc for doc in ordered if doc["task_id"] > cursor_task_id]
+    async def list_tasks(self, *, limit: int = 50, cursor: str | None = None) -> list[dict[str, Any]]:
+        ordered = sorted(self.tasks.values(), key=lambda d: (d["updated_at"], d["task_id"]), reverse=True)
+        if cursor and "|" in cursor:
+            updated_at_str, task_id = cursor.split("|", 1)
+            cursor_dt = datetime.fromisoformat(updated_at_str)
+            ordered = [
+                doc
+                for doc in ordered
+                if (doc["updated_at"], doc["task_id"]) < (cursor_dt, task_id)
+            ]
         return ordered[:limit]
+
+    def build_cursor(self, task: dict[str, Any]) -> str:
+        return f"{task['updated_at'].isoformat()}|{task['task_id']}"
 
 
 class InMemoryAttemptsRepo:
@@ -135,13 +144,22 @@ class InMemoryAttemptsRepo:
         self.attempts.append(attempt)
         return attempt
 
-    async def mark_succeeded(self, *, attempt_id: str, parsed_output: Any, raw_response: Any, metadata: dict[str, Any]) -> None:
+    async def mark_succeeded(
+        self,
+        *,
+        attempt_id: str,
+        parsed_output: Any,
+        raw_response: Any,
+        metadata: dict[str, Any],
+        artifact_refs: list[dict[str, Any]] | None = None,
+    ) -> None:
         attempt = await self.get_by_attempt_id(attempt_id)
         assert attempt
         attempt["execution_status"] = "succeeded"
         attempt["parsed_output"] = parsed_output
         attempt["raw_response_inline"] = raw_response
         attempt["metadata"] = metadata
+        attempt["artifact_refs"] = artifact_refs or []
         attempt["finished_at"] = datetime.now(timezone.utc)
 
     async def mark_failed(self, *, attempt_id: str, error: str) -> None:
@@ -193,6 +211,9 @@ class InMemoryFeedbackRepo:
 
     async def list_for_stage(self, task_id: str, stage: str) -> list[dict[str, Any]]:
         return [f for f in self.feedback if f["task_id"] == task_id and f["stage"] == stage]
+
+    async def list_for_task(self, task_id: str, limit: int = 500) -> list[dict[str, Any]]:
+        return [f for f in self.feedback if f["task_id"] == task_id][:limit]
 
 
 class InMemoryEventsRepo:
@@ -399,3 +420,355 @@ async def test_advance_requires_approved_current_stage(engine: PlaneEngine) -> N
         actor="tester",
     )
     assert advanced["current_stage"] == "social_researcher"
+
+
+@pytest.mark.asyncio
+async def test_workspace_view_includes_review_queue(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t4",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t4", "task_prompt": "do workspace"},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="t4",
+        action="run_stage",
+        stage="brand_intake",
+        attempt=None,
+        payload={},
+        actor="tester",
+    )
+
+    workspace = await engine.read(
+        view="workspace",
+        task_id="t4",
+        stage=None,
+        attempt=None,
+        limit=50,
+        cursor=None,
+    )
+
+    assert workspace["task"]["task_id"] == "t4"
+    assert workspace["stage_cards"][0]["stage"] == "brand_intake"
+    assert workspace["review_queue"][0]["stage"] == "brand_intake"
+    assert workspace["next_step"]["action"] == "review_stage"
+
+
+@pytest.mark.asyncio
+async def test_feedback_view_filters_by_stage_and_attempt(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t5",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t5", "task_prompt": "do feedback"},
+        actor="tester",
+    )
+    run = await engine.command(
+        task_id="t5",
+        action="run_stage",
+        stage="brand_intake",
+        attempt=None,
+        payload={},
+        actor="tester",
+    )
+    attempt_id = run["attempt"]["attempt_id"]
+
+    await engine.command(
+        task_id="t5",
+        action="add_feedback",
+        stage="brand_intake",
+        attempt="latest",
+        payload={"text": "Need stronger hook", "severity": "major"},
+        actor="reviewer",
+    )
+
+    by_stage = await engine.read(
+        view="feedback",
+        task_id="t5",
+        stage="brand_intake",
+        attempt=None,
+        limit=50,
+        cursor=None,
+    )
+    assert len(by_stage["feedback"]) == 1
+
+    by_attempt = await engine.read(
+        view="feedback",
+        task_id="t5",
+        stage="brand_intake",
+        attempt="latest",
+        limit=50,
+        cursor=None,
+    )
+    assert by_attempt["attempt_id"] == attempt_id
+    assert by_attempt["feedback"][0]["text"] == "Need stronger hook"
+
+
+@pytest.mark.asyncio
+async def test_board_sorted_by_updated_at_with_cursor(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="ta",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "ta", "task_prompt": "a"},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="tb",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "tb", "task_prompt": "b"},
+        actor="tester",
+    )
+
+    first_page = await engine.read(
+        view="board",
+        task_id=None,
+        stage=None,
+        attempt=None,
+        limit=1,
+        cursor=None,
+    )
+    assert len(first_page["tasks"]) == 1
+    first_task_id = first_page["tasks"][0]["task_id"]
+    cursor = first_page["next_cursor"]
+    assert cursor is not None
+
+    second_page = await engine.read(
+        view="board",
+        task_id=None,
+        stage=None,
+        attempt=None,
+        limit=1,
+        cursor=cursor,
+    )
+    assert len(second_page["tasks"]) == 1
+    assert second_page["tasks"][0]["task_id"] != first_task_id
+
+
+@pytest.mark.asyncio
+async def test_dispatch_task_moves_and_runs_target_stage(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t6",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t6", "task_prompt": "dispatch me"},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="t6",
+        action="run_stage",
+        stage="brand_intake",
+        attempt=None,
+        payload={},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="t6",
+        action="review_stage",
+        stage="brand_intake",
+        attempt="latest",
+        payload={"decision": "approved"},
+        actor="reviewer",
+    )
+
+    dispatched = await engine.command(
+        task_id="t6",
+        action="dispatch_task",
+        stage=None,
+        attempt=None,
+        payload={"target_stage": "social_researcher", "run": True, "reason": "drag_drop"},
+        actor="tester",
+    )
+
+    assert dispatched["dispatched"]["to"] == "social_researcher"
+    assert dispatched["attempt"]["stage"] == "social_researcher"
+    assert dispatched["attempt"]["execution_status"] == "succeeded"
+    assert dispatched["task"]["current_stage"] == "social_researcher"
+
+
+@pytest.mark.asyncio
+async def test_update_task_brand_questionnaire_answers(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t6b",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t6b", "task_prompt": "update intake"},
+        actor="tester",
+    )
+
+    updated = await engine.command(
+        task_id="t6b",
+        action="update_task",
+        stage=None,
+        attempt=None,
+        payload={
+            "brand_questionnaire_answers": {
+                "brand_name": "Acme",
+                "target_audience": "small businesses",
+                "primary_goal": "qualified leads",
+            }
+        },
+        actor="tester",
+    )
+
+    answers = updated["task"]["brand_questionnaire_answers"]
+    assert answers["brand_name"] == "Acme"
+    assert answers["target_audience"] == "small businesses"
+    assert answers["primary_goal"] == "qualified leads"
+
+
+@pytest.mark.asyncio
+async def test_dispatch_task_blocks_when_prerequisite_running(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t7",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t7", "task_prompt": "block me"},
+        actor="tester",
+    )
+
+    task = await engine.tasks_repo.get("t7")
+    assert task is not None
+    task["stage_summary"]["brand_intake"]["latest_approved_attempt_id"] = "approved:1"
+    task["stage_summary"]["brand_intake"]["latest_execution_status"] = "running"
+
+    with pytest.raises(ValidationError) as exc_info:
+        await engine.command(
+            task_id="t7",
+            action="dispatch_task",
+            stage=None,
+            attempt=None,
+            payload={"target_stage": "social_researcher", "run": True},
+            actor="tester",
+        )
+    assert exc_info.value.code == "PREREQUISITE_RUNNING"
+
+
+@pytest.mark.asyncio
+async def test_run_stage_blocks_if_stage_already_running(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t8",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t8", "task_prompt": "running lock"},
+        actor="tester",
+    )
+    task = await engine.tasks_repo.get("t8")
+    assert task is not None
+    task["stage_summary"]["brand_intake"]["latest_execution_status"] = "running"
+
+    with pytest.raises(ValidationError) as exc_info:
+        await engine.command(
+            task_id="t8",
+            action="run_stage",
+            stage="brand_intake",
+            attempt=None,
+            payload={},
+            actor="tester",
+        )
+    assert exc_info.value.code == "STAGE_ALREADY_RUNNING"
+
+
+@pytest.mark.asyncio
+async def test_kanban_view_groups_tasks_by_current_stage(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t9a",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t9a", "task_prompt": "in first stage"},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="t9b",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t9b", "task_prompt": "move forward"},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="t9b",
+        action="run_stage",
+        stage="brand_intake",
+        attempt=None,
+        payload={},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="t9b",
+        action="review_stage",
+        stage="brand_intake",
+        attempt="latest",
+        payload={"decision": "approved"},
+        actor="reviewer",
+    )
+    await engine.command(
+        task_id="t9b",
+        action="advance_stage",
+        stage=None,
+        attempt=None,
+        payload={},
+        actor="tester",
+    )
+
+    board = await engine.read(
+        view="kanban",
+        task_id=None,
+        stage=None,
+        attempt=None,
+        limit=50,
+        cursor=None,
+    )
+
+    by_stage = {col["stage"]: col for col in board["columns"]}
+    assert any(task["task_id"] == "t9a" for task in by_stage["brand_intake"]["tasks"])
+    assert any(task["task_id"] == "t9b" for task in by_stage["social_researcher"]["tasks"])
+    assert board["summary"]["active"] == 2
+
+
+@pytest.mark.asyncio
+async def test_task_detail_view_returns_outputs_and_activity(engine: PlaneEngine) -> None:
+    await engine.command(
+        task_id="t10",
+        action="create_task",
+        stage=None,
+        attempt=None,
+        payload={"title": "t10", "task_prompt": "detail snapshot"},
+        actor="tester",
+    )
+    await engine.command(
+        task_id="t10",
+        action="run_stage",
+        stage="brand_intake",
+        attempt=None,
+        payload={},
+        actor="tester",
+    )
+
+    detail = await engine.read(
+        view="task_detail",
+        task_id="t10",
+        stage=None,
+        attempt=None,
+        limit=100,
+        cursor=None,
+    )
+
+    assert detail["task"]["task_id"] == "t10"
+    assert detail["overview"]["current_stage"] == "brand_intake"
+    first_stage = detail["outputs_by_stage"][0]
+    assert first_stage["stage"] == "brand_intake"
+    assert len(first_stage["attempts"]) == 1
+    assert first_stage["attempts"][0]["execution_status"] == "succeeded"
+    assert len(detail["activity"]) >= 2

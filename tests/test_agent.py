@@ -27,11 +27,11 @@ class EchoAgent(BaseAgent[str]):
 
     @property
     def provider(self) -> str:
-        return "google"
+        return "openai"
 
     @property
     def model(self) -> str:
-        return "gemini-2.5-flash"
+        return "gpt-4o-mini"
 
     @property
     def api_key(self) -> str:
@@ -52,8 +52,8 @@ async def test_prepare_llm_request_includes_expected_fields() -> None:
     agent = EchoAgent(llm_client=FakeLLMClient([LLMResponse(content="ok")]))
     req = agent.prepare_llm_request(AgentInput(task="run"))
 
-    assert req.provider == "google"
-    assert req.model == "gemini-2.5-flash"
+    assert req.provider == "openai"
+    assert req.model == "gpt-4o-mini"
     assert req.api_key == "test-key"
     assert req.messages[0].content == "System"
     assert req.messages[1].content == "run"

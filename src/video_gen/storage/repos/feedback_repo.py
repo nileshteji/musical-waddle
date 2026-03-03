@@ -42,3 +42,7 @@ class FeedbackRepo:
     async def list_for_stage(self, task_id: str, stage: str) -> list[dict[str, Any]]:
         cursor = self._col.find({"task_id": task_id, "stage": stage}).sort("created_at", 1)
         return [doc async for doc in cursor]
+
+    async def list_for_task(self, task_id: str, limit: int = 500) -> list[dict[str, Any]]:
+        cursor = self._col.find({"task_id": task_id}).sort("created_at", 1).limit(limit)
+        return [doc async for doc in cursor]

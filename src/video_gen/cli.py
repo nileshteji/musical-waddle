@@ -6,12 +6,10 @@ import argparse
 import asyncio
 import json
 import logging
-import os
 import sys
 from typing import Any
 
-from dotenv import load_dotenv
-
+from video_gen.core.env import bootstrap_env
 from video_gen.pipelines import build_short_video_pipeline
 
 logging.basicConfig(
@@ -59,7 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: list[str] | None = None) -> int:
-    load_dotenv()
+    bootstrap_env()
     parser = build_parser()
     args = parser.parse_args(argv)
 

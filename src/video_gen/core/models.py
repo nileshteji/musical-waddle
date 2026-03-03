@@ -15,6 +15,10 @@ class Role(str, Enum):
     ASSISTANT = "assistant"
 
 
+class LLMTool(str, Enum):
+    SEARCH = "search"
+
+
 class Message(BaseModel):
     role: Role
     content: str
@@ -31,6 +35,7 @@ class LLMRequest(BaseModel):
     model: str
     api_key: str
     messages: list[Message] = Field(default_factory=list)
+    enabled_tools: list[LLMTool] = Field(default_factory=list)
     temperature: float = 0.2
     max_tokens: int = 4096
     response_format: dict[str, Any] | None = None

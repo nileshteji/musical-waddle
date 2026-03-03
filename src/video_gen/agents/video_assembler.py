@@ -2,13 +2,13 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any
 
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
 from video_gen.core.agent import BaseAgent
+from video_gen.core.env import get_env
 from video_gen.core.models import AgentInput, LLMResponse
 
 
@@ -31,8 +31,8 @@ class VideoAssemblyResult(BaseModel):
 
 class VideoAssemblerAgent(BaseAgent[VideoAssemblyResult]):
     AGENT_NAME = "video_assembler"
-    PROVIDER = "google"
-    MODEL = "gemini-2.5-pro"
+    PROVIDER = "openai"
+    MODEL = "gpt-4o-mini"
     SYSTEM_PROMPT = "You are a post-production planning agent creating practical edit timelines for short-form video."
 
     @property
@@ -49,7 +49,7 @@ class VideoAssemblerAgent(BaseAgent[VideoAssemblyResult]):
 
     @property
     def api_key(self) -> str:
-        return os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+        return get_env("OPENAI_API_KEY")
 
     @property
     def max_tokens(self) -> int:

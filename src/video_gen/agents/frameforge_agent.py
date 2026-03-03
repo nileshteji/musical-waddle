@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 from typing import Any
 
 from video_gen.core.agent import BaseAgent
+from video_gen.core.env import get_env
 from video_gen.core.models import AgentInput, AgentOutput, LLMResponse
 from video_gen.frameforge import default_frameforge_manager
 from video_gen.frameforge.models import VideoInferRequest, VideoInferResult
@@ -132,13 +133,11 @@ class VeoFrameForgeAgent(BaseFrameForgeAgent):
         topic = agent_input.task
         duration_sec = ctx.get("target_duration_sec") or 60
 
-        api_key = (
-            os.getenv("VEO_API_KEY", "")
-            or os.getenv("GOOGLE_API_KEY", "")
-            or os.getenv("GEMINI_API_KEY", "")
-        )
+        api_key = get_env("VEO_API_KEY")
+        if not api_key.strip():
+            raise ValueError("Missing Veo API key. Set VEO_API_KEY in your local .env.")
 
-        aspect_ratio = os.getenv("VEO_ASPECT_RATIO", "16:9")
+        aspect_ratio = get_env("VEO_ASPECT_RATIO", "16:9")
 
         prompt_bundle = build_veo_payload(
             topic=topic,
@@ -180,7 +179,7 @@ class SeedanceFrameForgeAgent(BaseFrameForgeAgent):
         topic = agent_input.task
         duration_sec = ctx.get("target_duration_sec") or 60
 
-        api_key = os.getenv("SEEDANCE_API_KEY", "")
+        api_key = get_env("SEEDANCE_API_KEY")
         if not api_key.strip():
             raise ValueError("Missing Seedance API key. Set SEEDANCE_API_KEY in .env.")
 

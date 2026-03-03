@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
-
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
 from video_gen.core.agent import BaseAgent
+from video_gen.core.env import get_env
 from video_gen.core.models import AgentInput, LLMResponse
 
 
@@ -27,8 +26,8 @@ class TTSResult(BaseModel):
 
 class TTSAgent(BaseAgent[TTSResult]):
     AGENT_NAME = "tts_agent"
-    PROVIDER = "google"
-    MODEL = "gemini-2.5-flash"
+    PROVIDER = "openai"
+    MODEL = "gpt-4o-mini"
     SYSTEM_PROMPT = "You are a narration planner focused on clear spoken delivery and timing."
 
     @property
@@ -45,7 +44,7 @@ class TTSAgent(BaseAgent[TTSResult]):
 
     @property
     def api_key(self) -> str:
-        return os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+        return get_env("OPENAI_API_KEY")
 
     def system_prompt(self) -> str:
         return self.SYSTEM_PROMPT

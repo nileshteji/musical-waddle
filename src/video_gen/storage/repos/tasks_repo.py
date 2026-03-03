@@ -60,9 +60,45 @@ class TasksRepo:
         prefixed["updated_at"] = datetime.now(timezone.utc)
         await self._col.update_one({"task_id": task_id}, {"$set": prefixed})
 
-    async def list_tasks(self, *, limit: int = 50, cursor_task_id: str | None = None) -> list[dict[str, Any]]:
+    async def list_tasks(self, *, limit: int = 50, cursor: str | None = None) -> list[dict[str, Any]]:
         query: dict[str, Any] = {}
-        if cursor_task_id:
-            query = {"task_id": {"$gt": cursor_task_id}}
-        cursor = self._col.find(query).sort("task_id", 1).limit(limit)
-        return [doc async for doc in cursor]
+
+        parsed = self.parse_cursor(cursor)
+        if parsed:
+            cursor_updated_at, cursor_task_id = parsed
+            query = {
+                "$or": [
+                    {"updated_at": {"$lt": cursor_updated_at}},
+                    {"updated_at": cursor_updated_at, "task_id": {"$lt": cursor_task_id}},
+                ]
+            }
+        elif cursor:
+            # Backward-compatible fallback for legacy task_id-only cursors.
+            query = {"task_id": {"$lt": cursor}}
+
+        cursor_obj = self._col.find(query).sort([("updated_at", -1), ("task_id", -1)]).limit(limit)
+        return [doc async for doc in cursor_obj]
+
+    def build_cursor(self, task: dict[str, Any]) -> str:
+        updated_at = task.get("updated_at")
+        if isinstance(updated_at, str):
+            updated_at_str = updated_at
+        elif isinstance(updated_at, datetime):
+            updated_at_str = updated_at.isoformat()
+        else:
+            updated_at_str = datetime.now(timezone.utc).isoformat()
+        return f"{updated_at_str}|{task.get('task_id', '')}"
+
+    def parse_cursor(self, cursor: str | None) -> tuple[datetime, str] | None:
+        if not cursor or "|" not in cursor:
+            return None
+        updated_at_str, task_id = cursor.split("|", 1)
+        if not task_id:
+            return None
+        try:
+            parsed_dt = datetime.fromisoformat(updated_at_str)
+        except ValueError:
+            return None
+        if parsed_dt.tzinfo is None:
+            parsed_dt = parsed_dt.replace(tzinfo=timezone.utc)
+        return parsed_dt, task_id

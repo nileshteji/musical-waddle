@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import os
-
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
 from video_gen.core.agent import BaseAgent
+from video_gen.core.env import get_env
 from video_gen.core.models import AgentInput, LLMResponse
 
 
@@ -33,8 +32,8 @@ class BrandIntakeResult(BaseModel):
 
 class BrandIntakeAgent(BaseAgent[BrandIntakeResult]):
     AGENT_NAME = "brand_intake"
-    PROVIDER = "google"
-    MODEL = "gemini-2.5-flash"
+    PROVIDER = "openai"
+    MODEL = "gpt-4o-mini"
     SYSTEM_PROMPT = (
         "You are a brand strategy analyst. Convert brand questionnaire answers into a precise,"
         " structured profile that can guide social/media research."
@@ -54,7 +53,7 @@ class BrandIntakeAgent(BaseAgent[BrandIntakeResult]):
 
     @property
     def api_key(self) -> str:
-        return os.getenv("GOOGLE_API_KEY", "") or os.getenv("GEMINI_API_KEY", "")
+        return get_env("OPENAI_API_KEY")
 
     def system_prompt(self) -> str:
         return self.SYSTEM_PROMPT

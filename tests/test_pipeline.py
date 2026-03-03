@@ -24,7 +24,7 @@ class SimpleAgent(BaseAgent[str]):
 
     @property
     def provider(self) -> str:
-        return "google"
+        return "openai"
 
     @property
     def model(self) -> str:

@@ -13,6 +13,10 @@ export default defineConfig({
         target,
         changeOrigin: true,
       },
+      '/artifacts': {
+        target,
+        changeOrigin: true,
+      },
     },
   },
 });

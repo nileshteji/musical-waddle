@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import os
 from dataclasses import dataclass
 
 from motor.motor_asyncio import AsyncIOMotorClient, AsyncIOMotorDatabase
+
+from video_gen.core.env import get_env
 
 
 @dataclass(slots=True)
@@ -22,6 +23,7 @@ class MongoStore:
 
     async def ensure_indexes(self) -> None:
         await self.db["tasks"].create_index("task_id", unique=True)
+        await self.db["tasks"].create_index([("updated_at", -1), ("task_id", -1)])
         await self.db["stage_attempts"].create_index("attempt_id", unique=True)
         await self.db["stage_attempts"].create_index(
             [("task_id", 1), ("stage", 1), ("attempt_no", 1)],
@@ -37,6 +39,6 @@ class MongoStore:
 
 def load_mongo_settings() -> MongoSettings:
     return MongoSettings(
-        uri=os.getenv("MONGO_URI", "mongodb://localhost:27017"),
-        db_name=os.getenv("MONGO_DB_NAME", "video_gen"),
+        uri=get_env("MONGO_URI", "mongodb://localhost:27017"),
+        db_name=get_env("MONGO_DB_NAME", "video_gen"),
     )

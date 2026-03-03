@@ -29,8 +29,8 @@
       <section class="panel task-panel">
         <div class="task-grid">
           <label>
-            Task ID
-            <input id="task-id" value="t1" />
+            Task ID (auto-generated on create)
+            <input id="task-id" placeholder="Generated automatically" />
           </label>
           <label>
             Title
@@ -40,7 +40,7 @@
             Prompt
             <input id="task-prompt" value="Create short-video creative for Product X" />
           </label>
-          <button id="create-task">Create / Load Task</button>
+          <button id="create-task">Create Task</button>
           <button id="refresh-board" class="secondary">Refresh Now</button>
         </div>
 
@@ -89,6 +89,35 @@
             <button id="quick-advance" class="secondary">Advance</button>
             <button id="quick-run-next" class="secondary">Run Next Stage</button>
           </div>
+        </div>
+      </section>
+
+      <section class="panel drag-panel">
+        <div class="panel-title-row">
+          <h2>Drag & Drop Controls</h2>
+          <div id="drag-context" class="meta">Drag a stage or task card into a zone.</div>
+        </div>
+        <div class="drop-grid">
+          <article id="drop-load-task" class="drop-zone">
+            <div class="drop-title">Load Task</div>
+            <div class="meta">Drop a task card from Past Tasks.</div>
+          </article>
+          <article id="drop-run-stage" class="drop-zone">
+            <div class="drop-title">Run Stage</div>
+            <div class="meta">Drop a stage card or task card.</div>
+          </article>
+          <article id="drop-approve-stage" class="drop-zone">
+            <div class="drop-title">Approve Stage</div>
+            <div class="meta">Drop a stage card to approve latest run.</div>
+          </article>
+          <article id="drop-request-changes" class="drop-zone">
+            <div class="drop-title">Request Changes</div>
+            <div class="meta">Drop a stage card and add review note.</div>
+          </article>
+          <article id="drop-advance-task" class="drop-zone">
+            <div class="drop-title">Advance Task</div>
+            <div class="meta">Drop current stage or task card.</div>
+          </article>
         </div>
       </section>
 

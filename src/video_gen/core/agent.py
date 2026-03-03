@@ -9,7 +9,7 @@ from typing import Any, Generic, TypeVar
 
 from video_gen.core.errors import OutputParseError
 from video_gen.core.llm import LLMClient
-from video_gen.core.models import AgentInput, AgentOutput, LLMRequest, LLMResponse, Message, Role
+from video_gen.core.models import AgentInput, AgentOutput, LLMRequest, LLMResponse, LLMTool, Message, Role
 
 T = TypeVar("T")
 
@@ -38,6 +38,10 @@ class BaseAgent(ABC, Generic[T]):
     @property
     def provider_extra(self) -> dict[str, Any]:
         return {}
+
+    @property
+    def enabled_tools(self) -> list[LLMTool]:
+        return []
 
     @property
     def temperature(self) -> float:
@@ -90,6 +94,7 @@ class BaseAgent(ABC, Generic[T]):
             model=self.model,
             api_key=self.api_key,
             messages=self.build_messages(agent_input),
+            enabled_tools=self.enabled_tools,
             temperature=self.temperature,
             max_tokens=self.max_tokens,
             response_format=self.response_format(),
