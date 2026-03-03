@@ -20,3 +20,4 @@ Quick orientation for `video-gen`.
 
 - Output artifacts are written under `output/`.
 - Env vars are documented in `README.md`.
+- React frontend lives in `frontend/` for control-plane UI.

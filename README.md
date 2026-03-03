@@ -65,3 +65,52 @@ video-gen \
 ```bash
 pytest
 ```
+
+## Run Task/Stage API (Backend Only)
+
+Start MongoDB (example with Docker):
+
+```bash
+docker run -d --name video-gen-mongo -p 27017:27017 mongo:7
+```
+
+Run API server:
+
+```bash
+export MONGO_URI="mongodb://localhost:27017"
+export MONGO_DB_NAME="video_gen"
+uvicorn video_gen.api.main:app --reload --port 8000
+```
+
+Open API docs:
+
+```text
+http://localhost:8000/docs
+```
+
+Optional: force-seed default stage graph (idempotent):
+
+```bash
+curl -X POST "http://localhost:8000/v1/plane/command?action=bootstrap"
+```
+
+## Run Full Stack (Mongo + API + React UI) in One Shot
+
+The React frontend lives in `frontend/` (same level as `src/`).
+
+```bash
+docker compose up --build
+```
+
+Open:
+
+- React UI: `http://localhost:5173`
+- API docs: `http://localhost:8000/docs`
+
+## Run React UI Locally (without Docker)
+
+```bash
+cd frontend
+npm install
+npm run dev
+```

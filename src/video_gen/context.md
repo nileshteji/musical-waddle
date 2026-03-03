@@ -12,6 +12,9 @@ Key entrypoints:
 Key directories:
 
 - `agents/`: concrete agents with hardcoded runtime settings.
+- `api/`: one-plane FastAPI endpoints and local task board UI.
 - `pipelines/`: pipeline factory helpers.
+- `services/`: task-stage orchestration and context hydration.
+- `storage/`: Mongo repositories for tasks, attempts, feedback, and events.
 - `providers/`: provider adapters.
 - `tools/`: external helper clients/payload builders.

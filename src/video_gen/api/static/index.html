@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Video Gen Control Plane</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link
+      href="https://fonts.googleapis.com/css2?family=Sora:wght@400;600;700&family=IBM+Plex+Mono:wght@400;500&display=swap"
+      rel="stylesheet"
+    />
+    <link rel="stylesheet" href="/static/styles.css" />
+  </head>
+  <body>
+    <div class="bg-gradient"></div>
+    <main class="shell">
+      <header class="topbar panel">
+        <div>
+          <h1>Task Stage Plane</h1>
+          <p>Run, review, and advance stages with prerequisite enforcement.</p>
+        </div>
+        <div class="poll-box">
+          <div id="poll-status" class="pill idle">Idle</div>
+          <div id="last-sync" class="meta">Last sync: -</div>
+        </div>
+      </header>
+
+      <section class="panel task-panel">
+        <div class="task-grid">
+          <label>
+            Task ID
+            <input id="task-id" value="t1" />
+          </label>
+          <label>
+            Title
+            <input id="task-title" value="Product X creative" />
+          </label>
+          <label class="wide">
+            Prompt
+            <input id="task-prompt" value="Create short-video creative for Product X" />
+          </label>
+          <button id="create-task">Create / Load Task</button>
+          <button id="refresh-board" class="secondary">Refresh Now</button>
+        </div>
+
+        <div class="snapshot-grid">
+          <article class="snapshot-card">
+            <div class="meta">Task Status</div>
+            <div id="task-status" class="big-value">-</div>
+          </article>
+          <article class="snapshot-card">
+            <div class="meta">Current Stage</div>
+            <div id="current-stage" class="big-value">-</div>
+          </article>
+          <article class="snapshot-card">
+            <div class="meta">Task Title</div>
+            <div id="task-name" class="big-value">-</div>
+          </article>
+        </div>
+      </section>
+
+      <section class="panel history-panel">
+        <div class="panel-title-row">
+          <h2>Past Tasks</h2>
+          <div class="history-controls">
+            <button id="history-prev" class="secondary">Prev</button>
+            <span id="history-page" class="meta">Page 1</span>
+            <button id="history-next" class="secondary">Next</button>
+          </div>
+        </div>
+        <div id="history-list" class="history-list"></div>
+      </section>
+
+      <section class="panel board-panel">
+        <div class="panel-title-row">
+          <h2>Where Task Is</h2>
+          <div id="process-indicator" class="pill idle">No active stage run</div>
+        </div>
+        <div id="board" class="stage-lane"></div>
+        <div class="next-step-panel">
+          <div>
+            <div class="meta">Next Recommended Step</div>
+            <div id="next-step-title" class="next-title">Create or load a task</div>
+            <div id="next-step-detail" class="next-detail">Task state will appear here after sync.</div>
+          </div>
+          <div class="next-actions">
+            <button id="quick-run-current">Run Current Stage</button>
+            <button id="quick-advance" class="secondary">Advance</button>
+            <button id="quick-run-next" class="secondary">Run Next Stage</button>
+          </div>
+        </div>
+      </section>
+
+      <section class="panel actions-panel">
+        <h2>Actions</h2>
+        <div class="actions-grid">
+          <label>
+            Stage
+            <select id="action-stage"></select>
+          </label>
+          <label>
+            Attempt
+            <input id="action-attempt" value="latest" />
+          </label>
+          <label>
+            Action
+            <select id="action-type">
+              <option value="bootstrap">bootstrap</option>
+              <option value="validate_stage">validate_stage</option>
+              <option value="run_stage">run_stage</option>
+              <option value="add_feedback">add_feedback</option>
+              <option value="review_stage">review_stage</option>
+              <option value="reopen_stage">reopen_stage</option>
+              <option value="advance_stage">advance_stage</option>
+            </select>
+          </label>
+          <label class="wide">
+            Feedback / Note
+            <input id="action-text" placeholder="Feedback text or review note" />
+          </label>
+          <label>
+            Severity
+            <select id="action-severity">
+              <option value="minor">minor</option>
+              <option value="major" selected>major</option>
+              <option value="critical">critical</option>
+            </select>
+          </label>
+          <label>
+            Decision
+            <select id="action-decision">
+              <option value="approved">approved</option>
+              <option value="changes_requested">changes_requested</option>
+            </select>
+          </label>
+          <button id="run-action">Send Action</button>
+          <button id="refresh-timeline" class="secondary">Refresh Timeline</button>
+        </div>
+        <pre id="response"></pre>
+      </section>
+
+      <section class="panel timeline-panel">
+        <h2>Timeline</h2>
+        <div id="timeline" class="timeline"></div>
+      </section>
+    </main>
+    <script type="module" src="/static/app.js"></script>
+  </body>
+</html>

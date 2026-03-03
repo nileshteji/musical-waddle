@@ -57,9 +57,20 @@ class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
         return self.SYSTEM_PROMPT
 
     def user_prompt(self, agent_input: AgentInput) -> str:
+        brand_questions = (
+            ((agent_input.context.get("brand_intake") or {}).get("result") or {}).get("social_research_questions") or []
+        )
+        question_block = ""
+        if brand_questions:
+            question_lines = "\n".join(f"- {q}" for q in brand_questions)
+            question_block = (
+                "Use the following brand-specific research questions to drive the analysis and answer them explicitly:\n"
+                f"{question_lines}\n\n"
+            )
         return (
             "Analyze social platform dynamics for this topic and produce a creator-ready brief.\n\n"
             "You can use web search for up-to-date signals. Cite sources or URLs in the evidence fields when available.\n\n"
+            f"{question_block}"
             f"Topic: {agent_input.task}\n\n"
             f"Context:\n{context_to_json(agent_input.context)}\n\n"
             "Return ONLY valid JSON with this schema:\n"
