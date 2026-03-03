@@ -11,6 +11,7 @@ from typing import Any
 from video_gen.core.agent import BaseAgent
 from video_gen.core.env import get_env
 from video_gen.core.models import AgentInput, AgentOutput, LLMResponse
+from video_gen.core.path_safety import sanitize_run_dir
 from video_gen.frameforge import default_frameforge_manager
 from video_gen.frameforge.models import VideoInferRequest, VideoInferResult
 from video_gen.tools.seedance import build_seedance_payload
@@ -58,7 +59,7 @@ class BaseFrameForgeAgent(BaseAgent[VideoInferResult]):
     # -- payload building (shared across providers) --------------------------
 
     def _build_output_dir(self, agent_input: AgentInput) -> str:
-        run_dir = agent_input.context.get("_run_dir") or "output"
+        run_dir = sanitize_run_dir(agent_input.context.get("_run_dir")) or "output"
         video_dir = os.path.join(run_dir, "07_frameforge")
         os.makedirs(video_dir, exist_ok=True)
         return video_dir

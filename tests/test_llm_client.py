@@ -10,7 +10,14 @@ from video_gen.core.brain.manager import BrainManager
 from video_gen.core.brain.openai_handler import OpenAIBrainHandler
 from video_gen.core.brain.registry import default_brain_manager
 from video_gen.core.llm import LLMClient
-from video_gen.core.models import LLMRequest, LLMResponse, Message, Role
+from video_gen.core.models import (
+    ImageGenerationRequest,
+    ImageGenerationResponse,
+    LLMRequest,
+    LLMResponse,
+    Message,
+    Role,
+)
 
 
 class OkHandler:
@@ -21,6 +28,9 @@ class OkHandler:
 
     async def infer(self, request: LLMRequest) -> LLMResponse:
         return LLMResponse(content="done")
+
+    async def generate_image(self, request: ImageGenerationRequest) -> ImageGenerationResponse:
+        return ImageGenerationResponse(image_bytes=f"img:{request.prompt}".encode("utf-8"))
 
 
 class FlakyHandler:
@@ -37,6 +47,12 @@ class FlakyHandler:
         if self.calls < 2:
             raise RuntimeError("transient")
         return LLMResponse(content="recovered")
+
+    async def generate_image(self, request: ImageGenerationRequest) -> ImageGenerationResponse:  # noqa: ARG002
+        self.calls += 1
+        if self.calls < 2:
+            raise RuntimeError("transient")
+        return ImageGenerationResponse(image_bytes=b"img")
 
 
 @pytest.mark.asyncio
@@ -69,6 +85,21 @@ async def test_llm_client_delegates_to_brain_manager() -> None:
     )
     res = await client.infer(req, retry_count=1)
     assert res.content == "done"
+
+
+@pytest.mark.asyncio
+async def test_llm_client_generate_image_delegates_to_brain_manager() -> None:
+    manager = BrainManager(handlers=[OkHandler()])
+    client = LLMClient(brain_manager=manager)
+    req = ImageGenerationRequest(
+        provider="ok",
+        model="img-model",
+        api_key="k",
+        prompt="otter",
+        size="1024x1024",
+    )
+    res = await client.generate_image(req, retry_count=1)
+    assert res.image_bytes == b"img:otter"
 
 
 def test_default_brain_manager_routes_all_builtin_handlers() -> None:

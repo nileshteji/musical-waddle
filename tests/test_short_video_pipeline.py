@@ -11,8 +11,8 @@ def test_build_short_video_pipeline_has_all_agents() -> None:
         "topic_researcher",
         "social_researcher",
         "script_writer",
-        "tts_agent",
         "image_generator",
+        "tts_agent",
         "video_assembler",
         "frameforge_veo",
     ]

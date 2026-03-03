@@ -25,8 +25,8 @@ def build_short_video_pipeline() -> Pipeline:
         TopicResearcherAgent(),
         SocialResearcherAgent(),
         ScriptWriterAgent(),
-        TTSAgent(),
         ImageGeneratorAgent(),
+        TTSAgent(),
         VideoAssemblerAgent(),
         VeoFrameForgeAgent(),
     ]

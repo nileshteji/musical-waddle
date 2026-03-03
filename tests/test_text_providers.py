@@ -45,14 +45,33 @@ class _FakeOpenAIResponses:
         )
 
 
+class _FakeOpenAIImages:
+    def __init__(self, owner: "_FakeAsyncOpenAI") -> None:
+        self._owner = owner
+
+    async def generate(self, **kwargs: Any) -> Any:
+        self._owner.images_payloads.append(kwargs)
+        return SimpleNamespace(
+            data=[
+                SimpleNamespace(
+                    b64_json="aW1hZ2UtYnl0ZXM=",
+                    revised_prompt="revised",
+                )
+            ],
+            usage=SimpleNamespace(input_tokens=5, output_tokens=13, total_tokens=18),
+        )
+
+
 class _FakeAsyncOpenAI:
     last_instance: "_FakeAsyncOpenAI | None" = None
 
     def __init__(self, **_: Any) -> None:
         self.chat_payloads: list[dict[str, Any]] = []
         self.responses_payloads: list[dict[str, Any]] = []
+        self.images_payloads: list[dict[str, Any]] = []
         self.chat = SimpleNamespace(completions=_FakeOpenAIChatCompletions(self))
         self.responses = _FakeOpenAIResponses(self)
+        self.images = _FakeOpenAIImages(self)
         _FakeAsyncOpenAI.last_instance = self
 
 
@@ -124,6 +143,33 @@ async def test_openai_search_enabled_uses_responses_api(monkeypatch: pytest.Monk
     assert payload["tools"][0]["max_uses"] == 2
     assert response.content == "responses-result"
     assert response.usage == {"prompt_tokens": 7, "completion_tokens": 11, "total_tokens": 18}
+
+
+@pytest.mark.asyncio
+async def test_openai_generate_image_uses_images_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openai_module, "AsyncOpenAI", _FakeAsyncOpenAI)
+    handler = OpenAIBrainHandler()
+
+    response = await handler.generate_image(
+        openai_module.ImageGenerationRequest(
+            provider="openai",
+            model="gpt-image-1",
+            api_key="k",
+            prompt="draw a cat",
+            size="1536x1024",
+            output_format="png",
+        )
+    )
+
+    client = _FakeAsyncOpenAI.last_instance
+    assert client is not None
+    assert len(client.images_payloads) == 1
+    assert client.images_payloads[0]["model"] == "gpt-image-1"
+    assert client.images_payloads[0]["prompt"] == "draw a cat"
+    assert client.images_payloads[0]["size"] == "1536x1024"
+    assert response.image_bytes == b"image-bytes"
+    assert response.revised_prompt == "revised"
+    assert response.usage == {"prompt_tokens": 5, "completion_tokens": 13, "total_tokens": 18}
 
 
 @pytest.mark.asyncio

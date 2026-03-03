@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from video_gen.core.models import LLMRequest, LLMResponse, LLMTool
+from video_gen.core.models import ImageGenerationRequest, ImageGenerationResponse, LLMRequest, LLMResponse, LLMTool
 
 try:
     from google import genai
@@ -108,3 +108,6 @@ class GoogleBrainHandler:
             (usage or {}).get("total_tokens"),
         )
         return LLMResponse(content=content, usage=usage)
+
+    async def generate_image(self, request: ImageGenerationRequest) -> ImageGenerationResponse:  # noqa: ARG002
+        raise NotImplementedError("Google brain handler does not support image generation.")

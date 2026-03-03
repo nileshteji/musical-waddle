@@ -108,18 +108,6 @@ Task creation note:
 - `create_task` requires `brand_questionnaire_answers` with these required fields:
   `brand_summary`, `target_audience`, `primary_goal`, `tone_profile`, `differentiators`, `constraints`.
 
-When frontend production assets are available (for example via `Dockerfile.api`), the API root serves the React Kanban app:
-
-```text
-http://localhost:8000/
-```
-
-Legacy static fallback UI:
-
-```text
-http://localhost:8000/legacy
-```
-
 Optional: force-seed default stage graph (idempotent):
 
 ```bash

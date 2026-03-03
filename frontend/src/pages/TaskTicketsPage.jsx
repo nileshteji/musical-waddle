@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
 import { useAdaptivePoll } from '../hooks/useAdaptivePoll';
@@ -7,16 +7,30 @@ import { taskHasRunningStage, taskNeedsReview } from '../lib/taskState';
 
 const FILTERS = ['all', 'active', 'in_review', 'completed'];
 
+function formatDate(raw) {
+  if (!raw) return '-';
+  try {
+    const d = new Date(raw);
+    return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric' }) +
+      ', ' + d.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit' });
+  } catch { return raw; }
+}
+
 export default function TaskTicketsPage({ onSyncState }) {
   const navigate = useNavigate();
   const [tasks, setTasks] = useState([]);
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState('all');
   const [errorText, setErrorText] = useState('');
+  const tasksSigRef = useRef('');
 
   const refresh = useCallback(async () => {
     const all = await listAllBoardTasks();
-    setTasks(all);
+    const sig = JSON.stringify(all);
+    if (sig !== tasksSigRef.current) {
+      tasksSigRef.current = sig;
+      setTasks(all);
+    }
     setErrorText('');
   }, []);
 
@@ -114,7 +128,7 @@ export default function TaskTicketsPage({ onSyncState }) {
                   <td>{task.title || 'Untitled task'}</td>
                   <td><span className={`pill ${statusClass}`}>{statusLabel}</span></td>
                   <td>{task.current_stage || '-'}</td>
-                  <td className="meta">{task.updated_at || '-'}</td>
+                  <td className="meta">{formatDate(task.updated_at)}</td>
                 </tr>
               );
             })}

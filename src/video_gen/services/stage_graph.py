@@ -9,8 +9,8 @@ DEFAULT_STAGE_GRAPH: dict[str, list[str]] = {
     "topic_researcher": ["social_researcher"],
     "script_writer": ["topic_researcher"],
     "creative": ["script_writer"],
+    "image_generator": ["creative"],
     "tts_agent": ["creative"],
-    "image_generator": ["tts_agent"],
     "video_assembler": ["image_generator"],
     "frameforge_veo": ["video_assembler"],
 }

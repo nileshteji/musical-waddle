@@ -57,3 +57,20 @@ class AgentOutput(BaseModel, Generic[T]):
 class LLMResponse(BaseModel):
     content: str
     usage: dict[str, Any] | None = None
+
+
+class ImageGenerationRequest(BaseModel):
+    provider: str
+    model: str
+    api_key: str
+    prompt: str
+    size: str = "1024x1024"
+    quality: str | None = None
+    output_format: str = "png"
+    provider_extra: dict[str, Any] = Field(default_factory=dict)
+
+
+class ImageGenerationResponse(BaseModel):
+    image_bytes: bytes
+    revised_prompt: str | None = None
+    usage: dict[str, Any] | None = None

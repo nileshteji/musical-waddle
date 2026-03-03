@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from 'react';
+import React, { useCallback, useMemo, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 
 import { useAdaptivePoll } from '../hooks/useAdaptivePoll';
@@ -12,10 +12,15 @@ export default function LibraryPage({ onSyncState }) {
   const [filter, setFilter] = useState('all');
   const [query, setQuery] = useState('');
   const [errorText, setErrorText] = useState('');
+  const tasksSigRef = useRef('');
 
   const refreshTasks = useCallback(async () => {
     const all = await listAllBoardTasks();
-    setTasks(all);
+    const sig = JSON.stringify(all);
+    if (sig !== tasksSigRef.current) {
+      tasksSigRef.current = sig;
+      setTasks(all);
+    }
     setErrorText('');
   }, []);
 

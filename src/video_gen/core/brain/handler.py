@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Any
 from typing import Protocol
 
-from video_gen.core.models import LLMRequest, LLMResponse
+from video_gen.core.models import ImageGenerationRequest, ImageGenerationResponse, LLMRequest, LLMResponse
 
 
 class BrainHandler(Protocol):
@@ -18,4 +18,7 @@ class BrainHandler(Protocol):
         ...
 
     async def infer(self, request: LLMRequest) -> LLMResponse:
+        ...
+
+    async def generate_image(self, request: ImageGenerationRequest) -> ImageGenerationResponse:
         ...

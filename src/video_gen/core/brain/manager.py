@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from video_gen.core.brain.handler import BrainHandler
-from video_gen.core.models import LLMRequest, LLMResponse
+from video_gen.core.models import ImageGenerationRequest, ImageGenerationResponse, LLMRequest, LLMResponse
 
 logger = logging.getLogger(__name__)
 
@@ -57,3 +57,40 @@ class BrainManager:
                         exc_info=True,
                     )
         raise RuntimeError(f"Inference failed after {attempts} attempts: {last_error}") from last_error
+
+    async def generate_image(self, request: ImageGenerationRequest, retry_count: int) -> ImageGenerationResponse:
+        llm_request = LLMRequest(
+            provider=request.provider,
+            model=request.model,
+            api_key=request.api_key,
+            provider_extra=request.provider_extra,
+        )
+        handler = self.resolve(llm_request)
+        attempts = max(1, retry_count + 1)
+        last_error: Exception | None = None
+        handler_name = getattr(handler, "name", handler.__class__.__name__)
+        for attempt in range(1, attempts + 1):
+            try:
+                return await handler.generate_image(request)
+            except Exception as exc:
+                last_error = exc
+                if attempt < attempts:
+                    logger.warning(
+                        "Image generation attempt %s/%s failed for provider '%s' model '%s' via handler '%s'. Retrying.",
+                        attempt,
+                        attempts,
+                        request.provider,
+                        request.model,
+                        handler_name,
+                        exc_info=True,
+                    )
+                else:
+                    logger.error(
+                        "Image generation failed after %s attempts for provider '%s' model '%s' via handler '%s'.",
+                        attempts,
+                        request.provider,
+                        request.model,
+                        handler_name,
+                        exc_info=True,
+                    )
+        raise RuntimeError(f"Image generation failed after {attempts} attempts: {last_error}") from last_error
