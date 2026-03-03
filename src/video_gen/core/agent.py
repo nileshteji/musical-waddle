@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import uuid
 from abc import ABC, abstractmethod
 from datetime import datetime, timezone
@@ -12,6 +13,7 @@ from video_gen.core.llm import LLMClient
 from video_gen.core.models import AgentInput, AgentOutput, LLMRequest, LLMResponse, LLMTool, Message, Role
 
 T = TypeVar("T")
+logger = logging.getLogger(__name__)
 
 
 class BaseAgent(ABC, Generic[T]):
@@ -103,11 +105,21 @@ class BaseAgent(ABC, Generic[T]):
 
     async def run(self, agent_input: AgentInput) -> AgentOutput[T]:
         request = self.prepare_llm_request(agent_input)
-        response = await self.llm_client.infer(request=request, retry_count=self.retry_count)
+        try:
+            response = await self.llm_client.infer(request=request, retry_count=self.retry_count)
+        except Exception:
+            logger.exception(
+                "LLM inference failed for agent '%s' (provider=%s, model=%s)",
+                self.agent_name,
+                self.provider,
+                self.model,
+            )
+            raise
 
         try:
             parsed_result = self.parse_output(response, agent_input)
         except Exception as exc:
+            logger.exception("Failed to parse output for agent '%s'", self.agent_name)
             raise OutputParseError(
                 f"Failed to parse output for agent '{self.agent_name}': {exc}",
                 raw_response=response.model_dump(),

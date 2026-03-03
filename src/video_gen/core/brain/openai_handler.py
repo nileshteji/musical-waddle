@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from video_gen.core.models import LLMRequest, LLMResponse, LLMTool
@@ -10,6 +11,8 @@ try:
     from openai import AsyncOpenAI
 except Exception:  # pragma: no cover - dependency/runtime guard
     AsyncOpenAI = None  # type: ignore[assignment]
+
+logger = logging.getLogger(__name__)
 
 
 class OpenAIBrainHandler:
@@ -63,16 +66,30 @@ class OpenAIBrainHandler:
         if AsyncOpenAI is None:
             raise RuntimeError("openai SDK is not installed")
 
+        api_key = (request.api_key or "").strip()
+        if not api_key:
+            raise ValueError(
+                "Missing OpenAI API key. Set OPENAI_API_KEY in your environment or .env file."
+            )
+
         base_url = request.provider_extra.get("base_url") if isinstance(request.provider_extra, dict) else None
         timeout = request.provider_extra.get("timeout") if isinstance(request.provider_extra, dict) else None
 
         client = AsyncOpenAI(
-            api_key=request.api_key,
+            api_key=api_key,
             base_url=base_url,
             timeout=timeout,
         )
 
         tools_payload = self.handle_tools(request)
+        mode = "responses" if tools_payload else "chat_completions"
+        logger.info(
+            "OpenAI inference start: model=%s messages=%s mode=%s search_enabled=%s",
+            request.model,
+            len(request.messages),
+            mode,
+            bool(tools_payload),
+        )
         if tools_payload:
             return await self._infer_with_responses(client=client, request=request, tools_payload=tools_payload)
         return await self._infer_with_chat_completions(client=client, request=request)
@@ -88,7 +105,11 @@ class OpenAIBrainHandler:
         if request.response_format and request.response_format.get("type") == "json_object":
             payload["response_format"] = {"type": "json_object"}
 
-        response = await client.chat.completions.create(**payload)
+        try:
+            response = await client.chat.completions.create(**payload)
+        except Exception:
+            logger.exception("OpenAI chat completions request failed: model=%s", request.model)
+            raise
 
         message = response.choices[0].message if response.choices else None
         content = self._extract_chat_content(message.content if message else "")
@@ -104,6 +125,12 @@ class OpenAIBrainHandler:
                 "total_tokens": total_tokens,
             }
 
+        logger.info(
+            "OpenAI chat completions completed: model=%s content_chars=%s total_tokens=%s",
+            request.model,
+            len(content),
+            (usage or {}).get("total_tokens"),
+        )
         return LLMResponse(content=content, usage=usage)
 
     async def _infer_with_responses(self, client: Any, request: LLMRequest, tools_payload: list[dict[str, Any]]) -> LLMResponse:
@@ -128,7 +155,11 @@ class OpenAIBrainHandler:
         if request.max_tokens is not None:
             payload["max_output_tokens"] = request.max_tokens
 
-        response = await client.responses.create(**payload)
+        try:
+            response = await client.responses.create(**payload)
+        except Exception:
+            logger.exception("OpenAI responses request failed: model=%s", request.model)
+            raise
 
         content = getattr(response, "output_text", None)
         if not isinstance(content, str) or not content:
@@ -146,7 +177,14 @@ class OpenAIBrainHandler:
                 "total_tokens": total_tokens,
             }
 
-        return LLMResponse(content=content or "", usage=usage)
+        final_content = content or ""
+        logger.info(
+            "OpenAI responses completed: model=%s content_chars=%s total_tokens=%s",
+            request.model,
+            len(final_content),
+            (usage or {}).get("total_tokens"),
+        )
+        return LLMResponse(content=final_content, usage=usage)
 
     @staticmethod
     def _extract_chat_content(content: Any) -> str:

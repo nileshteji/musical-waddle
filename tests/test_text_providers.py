@@ -1,4 +1,4 @@
-"""Tests for OpenAI and Anthropic text providers."""
+"""Tests for text brain handlers (SDK routing + search tool mapping)."""
 
 from __future__ import annotations
 
@@ -7,173 +7,214 @@ from typing import Any
 
 import pytest
 
-from video_gen.providers.base import ProviderConfig
-from video_gen.providers.text.anthropic_provider import AnthropicTextProvider, JSON_OBJECT_INSTRUCTION
-from video_gen.providers.text.openai_provider import OpenAITextProvider
+from video_gen.core.brain.anthropic_handler import (
+    DEFAULT_WEB_FETCH_TYPE,
+    DEFAULT_WEB_SEARCH_TYPE,
+    JSON_OBJECT_INSTRUCTION,
+    AnthropicBrainHandler,
+)
+from video_gen.core.brain.google_handler import GoogleBrainHandler
+from video_gen.core.brain.openai_handler import OpenAIBrainHandler
+from video_gen.core.models import LLMRequest, LLMTool, Message, Role
+import video_gen.core.brain.anthropic_handler as anthropic_module
+import video_gen.core.brain.google_handler as google_module
+import video_gen.core.brain.openai_handler as openai_module
 
 
-class FakeOpenAICompletions:
-    def __init__(self, response: Any) -> None:
-        self._response = response
-        self.payload: dict[str, Any] | None = None
-
-    async def create(self, **kwargs: Any) -> Any:
-        self.payload = kwargs
-        return self._response
-
-
-class FakeOpenAIClient:
-    def __init__(self, response: Any) -> None:
-        self.chat = SimpleNamespace(completions=FakeOpenAICompletions(response))
-
-
-class FakeAnthropicMessages:
-    def __init__(self, response: Any) -> None:
-        self._response = response
-        self.payload: dict[str, Any] | None = None
+class _FakeOpenAIChatCompletions:
+    def __init__(self, owner: "_FakeAsyncOpenAI") -> None:
+        self._owner = owner
 
     async def create(self, **kwargs: Any) -> Any:
-        self.payload = kwargs
-        return self._response
+        self._owner.chat_payloads.append(kwargs)
+        return SimpleNamespace(
+            choices=[SimpleNamespace(message=SimpleNamespace(content="chat-result"))],
+            usage=SimpleNamespace(prompt_tokens=2, completion_tokens=3, total_tokens=5),
+        )
 
 
-class FakeAnthropicClient:
-    def __init__(self, response: Any) -> None:
-        self.messages = FakeAnthropicMessages(response)
+class _FakeOpenAIResponses:
+    def __init__(self, owner: "_FakeAsyncOpenAI") -> None:
+        self._owner = owner
+
+    async def create(self, **kwargs: Any) -> Any:
+        self._owner.responses_payloads.append(kwargs)
+        return SimpleNamespace(
+            output_text="responses-result",
+            usage=SimpleNamespace(input_tokens=7, output_tokens=11, total_tokens=18),
+        )
+
+
+class _FakeAsyncOpenAI:
+    last_instance: "_FakeAsyncOpenAI | None" = None
+
+    def __init__(self, **_: Any) -> None:
+        self.chat_payloads: list[dict[str, Any]] = []
+        self.responses_payloads: list[dict[str, Any]] = []
+        self.chat = SimpleNamespace(completions=_FakeOpenAIChatCompletions(self))
+        self.responses = _FakeOpenAIResponses(self)
+        _FakeAsyncOpenAI.last_instance = self
+
+
+class _FakeAnthropicMessages:
+    def __init__(self, owner: "_FakeAsyncAnthropic") -> None:
+        self._owner = owner
+
+    async def create(self, **kwargs: Any) -> Any:
+        self._owner.payloads.append(kwargs)
+        return SimpleNamespace(
+            content=[SimpleNamespace(type="text", text="anthropic-result")],
+            usage=SimpleNamespace(input_tokens=13, output_tokens=8),
+        )
+
+
+class _FakeAsyncAnthropic:
+    last_instance: "_FakeAsyncAnthropic | None" = None
+
+    def __init__(self, **_: Any) -> None:
+        self.payloads: list[dict[str, Any]] = []
+        self.messages = _FakeAnthropicMessages(self)
+        _FakeAsyncAnthropic.last_instance = self
 
 
 @pytest.mark.asyncio
-async def test_openai_provider_complete_maps_payload_and_parses_result() -> None:
-    response = SimpleNamespace(
-        choices=[
-            SimpleNamespace(
-                message=SimpleNamespace(
-                    content="hello",
-                    tool_calls=[
-                        SimpleNamespace(
-                            id="call_1",
-                            function=SimpleNamespace(name="lookup", arguments='{"query":"video"}'),
-                        )
-                    ],
-                )
-            )
-        ],
-        usage=SimpleNamespace(prompt_tokens=3, completion_tokens=4, total_tokens=7),
-    )
-    fake_client = FakeOpenAIClient(response=response)
+async def test_openai_search_disabled_uses_chat_completions(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openai_module, "AsyncOpenAI", _FakeAsyncOpenAI)
+    handler = OpenAIBrainHandler()
 
-    provider = object.__new__(OpenAITextProvider)
-    provider.config = ProviderConfig(api_key="key", model="gpt-4o-mini")
-    provider.client = fake_client
-
-    result = await provider.complete(
-        messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
-        tools=[
-            {
-                "type": "function",
-                "function": {
-                    "name": "lookup",
-                    "description": "lookup info",
-                    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
-                },
-            }
-        ],
-        temperature=0.1,
-        max_tokens=128,
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o-mini",
+        api_key="k",
+        messages=[Message(role=Role.USER, content="hello")],
         response_format={"type": "json_object"},
     )
+    response = await handler.infer(request)
 
-    payload = fake_client.chat.completions.payload
-    assert payload is not None
-    assert payload["model"] == "gpt-4o-mini"
-    assert payload["temperature"] == 0.1
-    assert payload["max_tokens"] == 128
-    assert payload["response_format"] == {"type": "json_object"}
-    assert isinstance(payload["tools"], list)
-    assert result["content"] == "hello"
-    assert result["tool_calls"] == [{"id": "call_1", "name": "lookup", "arguments": {"query": "video"}}]
-    assert result["usage"] == {"prompt_tokens": 3, "completion_tokens": 4, "total_tokens": 7}
+    client = _FakeAsyncOpenAI.last_instance
+    assert client is not None
+    assert len(client.chat_payloads) == 1
+    assert len(client.responses_payloads) == 0
+    assert client.chat_payloads[0]["response_format"] == {"type": "json_object"}
+    assert response.content == "chat-result"
+    assert response.usage == {"prompt_tokens": 2, "completion_tokens": 3, "total_tokens": 5}
 
 
 @pytest.mark.asyncio
-async def test_openai_provider_handles_missing_usage_and_tool_calls() -> None:
-    response = SimpleNamespace(
-        choices=[SimpleNamespace(message=SimpleNamespace(content="plain", tool_calls=None))],
-        usage=None,
+async def test_openai_search_enabled_uses_responses_api(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openai_module, "AsyncOpenAI", _FakeAsyncOpenAI)
+    handler = OpenAIBrainHandler()
+
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o-mini",
+        api_key="k",
+        messages=[Message(role=Role.USER, content="find latest")],
+        enabled_tools=[LLMTool.SEARCH],
+        provider_extra={"search": {"max_uses": 2}},
     )
-    fake_client = FakeOpenAIClient(response=response)
+    response = await handler.infer(request)
 
-    provider = object.__new__(OpenAITextProvider)
-    provider.config = ProviderConfig(api_key="key", model="gpt-4o-mini")
-    provider.client = fake_client
-
-    result = await provider.complete(messages=[{"role": "user", "content": "hi"}])
-    assert result["content"] == "plain"
-    assert result["tool_calls"] is None
-    assert result["usage"] is None
+    client = _FakeAsyncOpenAI.last_instance
+    assert client is not None
+    assert len(client.chat_payloads) == 0
+    assert len(client.responses_payloads) == 1
+    payload = client.responses_payloads[0]
+    assert payload["tools"][0]["type"] == "web_search"
+    assert payload["tools"][0]["max_uses"] == 2
+    assert response.content == "responses-result"
+    assert response.usage == {"prompt_tokens": 7, "completion_tokens": 11, "total_tokens": 18}
 
 
 @pytest.mark.asyncio
-async def test_anthropic_provider_complete_maps_payload_and_parses_result() -> None:
-    response = SimpleNamespace(
-        content=[
-            SimpleNamespace(type="text", text="hello "),
-            SimpleNamespace(type="tool_use", id="tool_1", name="lookup", input={"query": "video"}),
-            SimpleNamespace(type="text", text="world"),
-        ],
-        usage=SimpleNamespace(input_tokens=5, output_tokens=6),
+async def test_openai_missing_key_fails_fast(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(openai_module, "AsyncOpenAI", _FakeAsyncOpenAI)
+    handler = OpenAIBrainHandler()
+
+    request = LLMRequest(
+        provider="openai",
+        model="gpt-4o-mini",
+        api_key="   ",
+        messages=[Message(role=Role.USER, content="hello")],
     )
-    fake_client = FakeAnthropicClient(response=response)
+    with pytest.raises(ValueError, match="Missing OpenAI API key"):
+        await handler.infer(request)
 
-    provider = object.__new__(AnthropicTextProvider)
-    provider.config = ProviderConfig(api_key="key", model="claude-3-7-sonnet-latest")
-    provider.client = fake_client
 
-    result = await provider.complete(
-        messages=[{"role": "system", "content": "sys"}, {"role": "user", "content": "hi"}],
-        tools=[
-            {
-                "type": "function",
-                "function": {
-                    "name": "lookup",
-                    "description": "lookup info",
-                    "parameters": {"type": "object", "properties": {"query": {"type": "string"}}},
-                },
-            }
+@pytest.mark.asyncio
+async def test_anthropic_search_defaults_and_json_instruction(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(anthropic_module, "AsyncAnthropic", _FakeAsyncAnthropic)
+    handler = AnthropicBrainHandler()
+
+    request = LLMRequest(
+        provider="anthropic",
+        model="claude-3-7-sonnet-latest",
+        api_key="k",
+        messages=[
+            Message(role=Role.SYSTEM, content="be precise"),
+            Message(role=Role.USER, content="research this"),
         ],
-        temperature=0.3,
-        max_tokens=256,
+        enabled_tools=[LLMTool.SEARCH],
         response_format={"type": "json_object"},
     )
+    response = await handler.infer(request)
 
-    payload = fake_client.messages.payload
-    assert payload is not None
-    assert payload["model"] == "claude-3-7-sonnet-latest"
-    assert payload["temperature"] == 0.3
-    assert payload["max_tokens"] == 256
+    client = _FakeAsyncAnthropic.last_instance
+    assert client is not None
+    assert len(client.payloads) == 1
+    payload = client.payloads[0]
+    assert payload["tools"][0]["type"] == DEFAULT_WEB_SEARCH_TYPE
+    assert payload["tools"][1]["type"] == DEFAULT_WEB_FETCH_TYPE
     assert JSON_OBJECT_INSTRUCTION in payload["system"]
-    assert payload["tools"] == [
-        {
-            "name": "lookup",
-            "description": "lookup info",
-            "input_schema": {"type": "object", "properties": {"query": {"type": "string"}}},
-        }
-    ]
-    assert result["content"] == "hello world"
-    assert result["tool_calls"] == [{"id": "tool_1", "name": "lookup", "arguments": {"query": "video"}}]
-    assert result["usage"] == {"prompt_tokens": 5, "completion_tokens": 6, "total_tokens": 11}
+    assert response.content == "anthropic-result"
+    assert response.usage == {"prompt_tokens": 13, "completion_tokens": 8, "total_tokens": 21}
 
 
-@pytest.mark.asyncio
-async def test_anthropic_provider_handles_missing_usage() -> None:
-    response = SimpleNamespace(content=[SimpleNamespace(type="text", text="ok")], usage=None)
-    fake_client = FakeAnthropicClient(response=response)
+def test_anthropic_handle_tools_supports_type_overrides() -> None:
+    handler = AnthropicBrainHandler()
+    request = LLMRequest(
+        provider="anthropic",
+        model="claude",
+        api_key="k",
+        enabled_tools=[LLMTool.SEARCH],
+        provider_extra={
+            "search": {
+                "anthropic": {
+                    "web_search_type": "web_search_custom",
+                    "web_fetch_type": "web_fetch_custom",
+                }
+            }
+        },
+    )
+    tools = handler.handle_tools(request)
+    assert tools == [{"type": "web_search_custom"}, {"type": "web_fetch_custom"}]
 
-    provider = object.__new__(AnthropicTextProvider)
-    provider.config = ProviderConfig(api_key="key", model="claude-3-7-sonnet-latest")
-    provider.client = fake_client
 
-    result = await provider.complete(messages=[{"role": "user", "content": "hi"}], response_format=None)
-    assert result["content"] == "ok"
-    assert result["tool_calls"] is None
-    assert result["usage"] is None
+def test_google_handle_tools_switches_on_search(monkeypatch: pytest.MonkeyPatch) -> None:
+    class _FakeGoogleSearch:
+        pass
+
+    class _FakeTool:
+        def __init__(self, google_search: Any | None = None) -> None:
+            self.google_search = google_search
+
+    monkeypatch.setattr(
+        google_module,
+        "types",
+        SimpleNamespace(
+            GoogleSearch=_FakeGoogleSearch,
+            Tool=_FakeTool,
+        ),
+    )
+
+    handler = GoogleBrainHandler()
+    disabled = handler.handle_tools(LLMRequest(provider="google", model="m", api_key="k"))
+    assert disabled is None
+
+    enabled = handler.handle_tools(
+        LLMRequest(provider="google", model="m", api_key="k", enabled_tools=[LLMTool.SEARCH])
+    )
+    assert enabled is not None
+    assert len(enabled) == 1
+    assert isinstance(enabled[0], _FakeTool)
+    assert isinstance(enabled[0].google_search, _FakeGoogleSearch)

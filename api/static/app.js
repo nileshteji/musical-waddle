@@ -54,6 +54,48 @@ function generateTaskId(title) {
   return `${slugify(title)}-${stamp}-${randomToken()}`;
 }
 
+function parseCommaList(value) {
+  return String(value || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
+}
+
+function stringifyList(value) {
+  if (!Array.isArray(value)) return "";
+  return value.join(", ");
+}
+
+function applyBrandIntakeAnswers(answers = {}) {
+  $("brand-summary").value = answers.brand_summary || "";
+  $("target-audience").value = answers.target_audience || "";
+  $("primary-goal").value = answers.primary_goal || "";
+  $("tone-profile").value = stringifyList(answers.tone_profile);
+  $("differentiators").value = stringifyList(answers.differentiators);
+  $("constraints").value = stringifyList(answers.constraints);
+}
+
+function readBrandIntakeForCreate() {
+  const draft = {
+    brand_summary: $("brand-summary").value.trim(),
+    target_audience: $("target-audience").value.trim(),
+    primary_goal: $("primary-goal").value.trim(),
+    tone_profile: parseCommaList($("tone-profile").value),
+    differentiators: parseCommaList($("differentiators").value),
+    constraints: parseCommaList($("constraints").value),
+  };
+
+  const missing = [];
+  if (!draft.brand_summary) missing.push("brand_summary");
+  if (!draft.target_audience) missing.push("target_audience");
+  if (!draft.primary_goal) missing.push("primary_goal");
+  if (draft.tone_profile.length === 0) missing.push("tone_profile");
+  if (draft.differentiators.length === 0) missing.push("differentiators");
+  if (draft.constraints.length === 0) missing.push("constraints");
+
+  return { draft, missing };
+}
+
 function setPill(el, text, mode = "idle") {
   el.textContent = text;
   el.className = `pill ${mode}`;
@@ -476,6 +518,7 @@ async function loadSummary({ silent = false } = {}) {
   if (!taskId()) return;
   const data = await apiRead("summary");
   state.task = data.task;
+  applyBrandIntakeAnswers(state.task?.brand_questionnaire_answers || {});
   updateSnapshot(state.task);
   renderBoard(state.task);
   updateNextStep(state.task);
@@ -549,6 +592,13 @@ async function createOrLoadTask() {
   if (!taskPrompt) {
     throw { code: "TASK_PROMPT_REQUIRED", message: "Prompt is required to create a task." };
   }
+  const intake = readBrandIntakeForCreate();
+  if (intake.missing.length > 0) {
+    throw {
+      code: "BRAND_QUESTIONNAIRE_REQUIRED_FIELDS",
+      message: `Missing required brand fields: ${intake.missing.join(", ")}`,
+    };
+  }
 
   const payload = {
     title,
@@ -560,7 +610,7 @@ async function createOrLoadTask() {
     },
     brand_questionnaire_answers: {
       brand_name: title,
-      brand_colors_hex_and_names: ["#0EA5E9 Sky Blue", "#111827 Charcoal"],
+      ...intake.draft,
     },
   };
 

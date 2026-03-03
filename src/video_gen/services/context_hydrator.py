@@ -6,6 +6,7 @@ import os
 from datetime import datetime, timezone
 from typing import Any
 
+from video_gen.intake import build_social_research_questions
 from video_gen.services.stage_graph import collect_ancestor_stages, topological_stage_order
 
 
@@ -37,6 +38,7 @@ async def build_stage_context(
     """
     context: dict[str, Any] = dict(task.get("initial_context") or {})
     context["brand_questionnaire_answers"] = dict(task.get("brand_questionnaire_answers") or {})
+    context["social_research_questions"] = build_social_research_questions(context["brand_questionnaire_answers"])
     context["_task_id"] = task["task_id"]
     context["_run_dir"] = os.path.join("output", "tasks", task["task_id"], f"{stage}_{attempt_no:03d}")
 

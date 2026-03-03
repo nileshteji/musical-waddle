@@ -54,6 +54,12 @@ export default function DashboardPage({ onSyncState, directoryTasks, setDirector
           },
           brand_questionnaire_answers: {
             brand_name: title,
+            brand_summary: `Campaign for ${title}`,
+            target_audience: 'general digital audience',
+            primary_goal: 'qualified signups',
+            tone_profile: ['confident'],
+            differentiators: ['clear value proposition'],
+            constraints: ['avoid exaggerated claims'],
           },
         },
       });

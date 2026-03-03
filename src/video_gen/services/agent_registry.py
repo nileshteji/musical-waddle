@@ -6,7 +6,6 @@ from collections.abc import Callable
 from typing import Any
 
 from video_gen.agents import (
-    BrandIntakeAgent,
     CreativeAgent,
     ImageGeneratorAgent,
     ScriptWriterAgent,
@@ -23,7 +22,6 @@ AgentFactory = Callable[[], BaseAgent[Any]]
 
 def default_agent_factories() -> dict[str, AgentFactory]:
     return {
-        "brand_intake": BrandIntakeAgent,
         "social_researcher": SocialResearcherAgent,
         "topic_researcher": TopicResearcherAgent,
         "script_writer": ScriptWriterAgent,

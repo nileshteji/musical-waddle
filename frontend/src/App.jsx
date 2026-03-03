@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { NavLink, Route, Routes, useNavigate } from 'react-router-dom';
+import { Route, Routes, useNavigate } from 'react-router-dom';
 
 import SyncBadge from './components/SyncBadge';
 import { listAllBoardTasks } from './lib/api';
@@ -28,43 +28,34 @@ export default function App() {
 
   return (
     <main className="app-shell">
-      <header className="app-topbar">
+      <header className="app-topbar" aria-label="Workspace toolbar">
         <div className="topbar-controls">
-          <div className="quick-switch">
-            <select value={quickTaskId} onChange={(e) => setQuickTaskId(e.target.value)}>
-              <option value="">Quick task switch</option>
-              {directoryTasks.map((task) => (
-                <option key={task.task_id} value={task.task_id}>
-                  {task.task_id} | {task.title || 'Untitled'}
-                </option>
-              ))}
-            </select>
-            <button
-              className="secondary"
-              disabled={!quickTaskId}
-              onClick={() => {
-                navigate(`/tasks/${quickTaskId}`);
-                setQuickTaskId('');
-              }}
-            >
-              Open
-            </button>
+          <div className="quick-switch-wrap">
+            <div className="meta">Open task</div>
+            <div className="quick-switch">
+              <select value={quickTaskId} onChange={(e) => setQuickTaskId(e.target.value)}>
+                <option value="">Select task by ID/title</option>
+                {directoryTasks.map((task) => (
+                  <option key={task.task_id} value={task.task_id}>
+                    {task.task_id} | {task.title || 'Untitled'}
+                  </option>
+                ))}
+              </select>
+              <button
+                className="secondary"
+                disabled={!quickTaskId}
+                onClick={() => {
+                  navigate(`/tasks/${quickTaskId}`);
+                  setQuickTaskId('');
+                }}
+              >
+                Open
+              </button>
+            </div>
           </div>
           <SyncBadge syncState={syncState} />
         </div>
       </header>
-
-      <nav className="app-nav">
-        <NavLink to="/" end className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-          Agent Board
-        </NavLink>
-        <NavLink to="/tickets" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-          All Tasks
-        </NavLink>
-        <NavLink to="/library" className={({ isActive }) => `nav-link ${isActive ? 'active' : ''}`}>
-          Task Library
-        </NavLink>
-      </nav>
 
       <Routes>
         <Route path="/" element={<AgentBoardPage onSyncState={setSyncState} />} />

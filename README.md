@@ -3,16 +3,22 @@
 `video-gen` is a Python 3.11+ short-video planning pipeline with a clean inference architecture:
 
 - Agent runtime: inference-only `BaseAgent`.
-- Brain runtime: handler-based LLM routing (`core/brain`).
+- Brain runtime: handler-based LLM routing with handler-owned SDK calls (`core/brain`).
 - Video runtime: `FrameForge` handler manager for Veo/Seedance.
 
 ## Architecture
 
 - `src/video_gen/core/agent.py`: minimal base agent (`prepare_llm_request()` + `run()` orchestration).
-- `src/video_gen/core/brain/`: brain handlers + router for LLM inference.
+- `src/video_gen/core/brain/`: brain handlers + router for LLM inference (`google`, `openai`, `anthropic`).
 - `src/video_gen/frameforge/`: video inference handler system.
 - `src/video_gen/agents/`: concrete agents with hardcoded model/provider/system prompt.
 - `src/video_gen/pipelines/short_video.py`: default 6-step pipeline.
+
+Tool surface:
+
+- `LLMTool.SEARCH` is the current cross-provider tool enum.
+- Research agents (`topic_researcher`, `social_researcher`) enable `SEARCH` by default.
+- Each brain handler maps `SEARCH` to its own provider-native web tools.
 
 ## Setup
 
@@ -31,11 +37,17 @@ For current built-in text agents, set:
 Optional additional text backend key:
 
 - `ANTHROPIC_API_KEY`
+- `GOOGLE_API_KEY`
 
 Optional for video backends:
 
 - `VEO_API_KEY`
 - `SEEDANCE_API_KEY`
+
+Notes:
+
+- Text and video SDK calls are executed directly inside handlers (no provider registry layer).
+- `VeoFrameForgeHandler` calls Google GenAI SDK directly for submit/poll/download.
 
 ## Run pipeline only
 
@@ -91,6 +103,11 @@ Open API docs:
 http://localhost:8000/docs
 ```
 
+Task creation note:
+
+- `create_task` requires `brand_questionnaire_answers` with these required fields:
+  `brand_summary`, `target_audience`, `primary_goal`, `tone_profile`, `differentiators`, `constraints`.
+
 When frontend production assets are available (for example via `Dockerfile.api`), the API root serves the React Kanban app:
 
 ```text
@@ -117,6 +134,8 @@ The React frontend lives in `frontend/` (same level as `src/`).
 docker compose up --build
 ```
 
+`docker-compose.yml` loads `./.env` into the API container, so ensure `OPENAI_API_KEY` is set there before starting.
+
 Open:
 
 - React UI: `http://localhost:5173`
@@ -129,3 +148,7 @@ cd frontend
 npm install
 npm run dev
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).

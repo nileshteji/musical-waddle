@@ -60,6 +60,35 @@ class TasksRepo:
         prefixed["updated_at"] = datetime.now(timezone.utc)
         await self._col.update_one({"task_id": task_id}, {"$set": prefixed})
 
+    async def migrate_drop_brand_intake(self) -> dict[str, int]:
+        """Migrate legacy tasks that still reference ``brand_intake`` stage."""
+        now = datetime.now(timezone.utc)
+        social_summary = {
+            "latest_attempt_id": None,
+            "latest_attempt_no": 0,
+            "latest_execution_status": None,
+            "latest_review_status": None,
+            "latest_approved_attempt_id": None,
+            "updated_at": None,
+        }
+        moved_current = await self._col.update_many(
+            {"current_stage": "brand_intake"},
+            {"$set": {"current_stage": "social_researcher", "updated_at": now}},
+        )
+        added_social = await self._col.update_many(
+            {"stage_summary.social_researcher": {"$exists": False}},
+            {"$set": {"stage_summary.social_researcher": social_summary, "updated_at": now}},
+        )
+        dropped_brand = await self._col.update_many(
+            {"stage_summary.brand_intake": {"$exists": True}},
+            {"$unset": {"stage_summary.brand_intake": ""}, "$set": {"updated_at": now}},
+        )
+        return {
+            "moved_current_stage_count": moved_current.modified_count,
+            "added_social_summary_count": added_social.modified_count,
+            "dropped_brand_summary_count": dropped_brand.modified_count,
+        }
+
     async def list_tasks(self, *, limit: int = 50, cursor: str | None = None) -> list[dict[str, Any]]:
         query: dict[str, Any] = {}
 

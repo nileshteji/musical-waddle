@@ -14,6 +14,8 @@ services:
       dockerfile: Dockerfile.api
     container_name: video-gen-api
     restart: unless-stopped
+    env_file:
+      - .env
     environment:
       MONGO_URI: mongodb://mongo:27017
       MONGO_DB_NAME: video_gen

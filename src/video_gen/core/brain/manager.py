@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import logging
+
 from video_gen.core.brain.handler import BrainHandler
 from video_gen.core.models import LLMRequest, LLMResponse
+
+logger = logging.getLogger(__name__)
 
 
 class BrainManager:
@@ -13,6 +17,13 @@ class BrainManager:
     def resolve(self, request: LLMRequest) -> BrainHandler:
         for handler in self._handlers:
             if handler.supports(request):
+                handler_name = getattr(handler, "name", handler.__class__.__name__)
+                logger.info(
+                    "Resolved brain handler: provider=%s model=%s handler=%s",
+                    request.provider,
+                    request.model,
+                    handler_name,
+                )
                 return handler
         raise ValueError(f"No brain handler supports provider '{request.provider}'")
 
@@ -20,9 +31,29 @@ class BrainManager:
         handler = self.resolve(request)
         attempts = max(1, retry_count + 1)
         last_error: Exception | None = None
-        for _ in range(attempts):
+        handler_name = getattr(handler, "name", handler.__class__.__name__)
+        for attempt in range(1, attempts + 1):
             try:
                 return await handler.infer(request)
             except Exception as exc:
                 last_error = exc
+                if attempt < attempts:
+                    logger.warning(
+                        "Inference attempt %s/%s failed for provider '%s' model '%s' via handler '%s'. Retrying.",
+                        attempt,
+                        attempts,
+                        request.provider,
+                        request.model,
+                        handler_name,
+                        exc_info=True,
+                    )
+                else:
+                    logger.error(
+                        "Inference failed after %s attempts for provider '%s' model '%s' via handler '%s'.",
+                        attempts,
+                        request.provider,
+                        request.model,
+                        handler_name,
+                        exc_info=True,
+                    )
         raise RuntimeError(f"Inference failed after {attempts} attempts: {last_error}") from last_error

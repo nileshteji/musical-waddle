@@ -66,8 +66,8 @@ def main(argv: list[str] | None = None) -> int:
     except KeyboardInterrupt:
         logging.getLogger(__name__).warning("Interrupted by user")
         return 130
-    except Exception as exc:
-        logging.getLogger(__name__).error("%s", exc)
+    except Exception:
+        logging.getLogger(__name__).exception("CLI execution failed")
         return 1
 
 

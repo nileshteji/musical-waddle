@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 from typing import Any
 
@@ -15,6 +16,8 @@ try:
 except Exception:  # pragma: no cover - dependency/runtime guard
     genai = None  # type: ignore[assignment]
     types = None  # type: ignore[assignment]
+
+logger = logging.getLogger(__name__)
 
 
 class VeoFrameForgeHandler:
@@ -36,16 +39,21 @@ class VeoFrameForgeHandler:
             api_key=request.api_key,
             http_options={"api_version": "v1beta"},
         )
-        response = await self._generate_multi_clip(
-            client=client,
-            model=request.model or self._default_model,
-            scenes=scenes,
-            aspect_ratio=request.prompt_bundle.get("aspect_ratio", "16:9"),
-            output_dir=request.output_dir,
-            poll_interval=request.poll_interval_sec,
-            max_poll_time=request.timeout_sec,
-            person_generation=request.provider_extra.get("person_generation", "allow_all"),
-        )
+        logger.info("Submitting Veo generation for %s scene(s)", len(scenes))
+        try:
+            response = await self._generate_multi_clip(
+                client=client,
+                model=request.model or self._default_model,
+                scenes=scenes,
+                aspect_ratio=request.prompt_bundle.get("aspect_ratio", "16:9"),
+                output_dir=request.output_dir,
+                poll_interval=request.poll_interval_sec,
+                max_poll_time=request.timeout_sec,
+                person_generation=request.provider_extra.get("person_generation", "allow_all"),
+            )
+        except Exception:
+            logger.exception("Veo generation failed")
+            raise
 
         clip_paths: list[str] = []
         for clip in response.get("clips", []):
@@ -65,10 +73,12 @@ class VeoFrameForgeHandler:
 
     async def wait(self, result: VideoInferResult, request: VideoInferRequest) -> VideoInferResult:
         # Veo submission already blocks until generation completes.
+        logger.info("Veo wait skipped because submit already blocks until completion")
         return result
 
     async def finalize(self, result: VideoInferResult, request: VideoInferRequest) -> VideoInferResult:
         if not result.clips:
+            logger.warning("Veo finalize found no clips to assemble")
             return VideoInferResult(
                 provider="veo",
                 status="failed",
@@ -78,6 +88,7 @@ class VeoFrameForgeHandler:
             )
 
         if len(result.clips) == 1:
+            logger.info("Veo finalize returning single clip output: %s", result.clips[0])
             return VideoInferResult(
                 provider="veo",
                 status="completed",
@@ -91,6 +102,7 @@ class VeoFrameForgeHandler:
             result.clips,
             output_path=os.path.join(request.output_dir, "final_video.mp4"),
         )
+        logger.info("Veo finalize concatenated %s clips into %s", len(result.clips), final_video)
         return VideoInferResult(
             provider="veo",
             status="completed",
@@ -117,18 +129,23 @@ class VeoFrameForgeHandler:
         os.makedirs(output_dir, exist_ok=True)
 
         async def _generate_one(idx: int, scene: dict[str, Any]) -> dict[str, Any]:
-            return await self._generate_video(
-                client=client,
-                model=model,
-                prompt=scene.get("prompt", ""),
-                duration_seconds=int(scene.get("duration_seconds", 8) or 8),
-                aspect_ratio=aspect_ratio,
-                output_dir=output_dir,
-                filename_prefix=f"scene_{idx}",
-                poll_interval=poll_interval,
-                max_poll_time=max_poll_time,
-                person_generation=person_generation,
-            )
+            logger.info("Generating Veo clip %s/%s", idx + 1, len(scenes))
+            try:
+                return await self._generate_video(
+                    client=client,
+                    model=model,
+                    prompt=scene.get("prompt", ""),
+                    duration_seconds=int(scene.get("duration_seconds", 8) or 8),
+                    aspect_ratio=aspect_ratio,
+                    output_dir=output_dir,
+                    filename_prefix=f"scene_{idx}",
+                    poll_interval=poll_interval,
+                    max_poll_time=max_poll_time,
+                    person_generation=person_generation,
+                )
+            except Exception:
+                logger.exception("Veo clip %s/%s failed", idx + 1, len(scenes))
+                raise
 
         results = await asyncio.gather(*[_generate_one(i, scene) for i, scene in enumerate(scenes)])
         return {
@@ -186,6 +203,7 @@ class VeoFrameForgeHandler:
             operation = client.operations.get(operation)
 
             elapsed = asyncio.get_event_loop().time() - start_time
+            logger.info("Veo clip polling: model=%s elapsed_sec=%.1f", model, elapsed)
             if elapsed > max_poll_time:
                 raise TimeoutError(f"Video generation timed out after {elapsed}s")
 
@@ -199,6 +217,7 @@ class VeoFrameForgeHandler:
             filename = f"{filename_prefix}_{i}.mp4"
             filepath = os.path.join(output_dir, filename)
             generated_video.video.save(filepath)
+            logger.info("Veo clip saved: %s", filepath)
             videos.append(
                 {
                     "index": i,

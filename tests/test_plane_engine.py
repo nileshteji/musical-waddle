@@ -14,8 +14,8 @@ from video_gen.services.plane_engine import PlaneEngine
 class InMemoryGraphRepo:
     def __init__(self) -> None:
         self.graph = {
-            "brand_intake": [],
-            "social_researcher": ["brand_intake"],
+            "social_researcher": [],
+            "topic_researcher": ["social_researcher"],
         }
 
     async def get_graph(self) -> dict[str, list[str]]:
@@ -287,12 +287,35 @@ class StubAgent(BaseAgent[dict[str, Any]]):
         )
 
 
+def _default_brand_answers() -> dict[str, Any]:
+    return {
+        "brand_name": "Acme",
+        "brand_summary": "AI tools for busy creators",
+        "target_audience": "indie creators",
+        "primary_goal": "qualified signups",
+        "tone_profile": ["credible", "bold"],
+        "differentiators": ["faster editing"],
+        "constraints": ["avoid exaggerated claims"],
+    }
+
+
+def _create_payload(title: str, task_prompt: str, *, initial_context: dict[str, Any] | None = None) -> dict[str, Any]:
+    payload: dict[str, Any] = {
+        "title": title,
+        "task_prompt": task_prompt,
+        "brand_questionnaire_answers": _default_brand_answers(),
+    }
+    if initial_context is not None:
+        payload["initial_context"] = initial_context
+    return payload
+
+
 @pytest.fixture
 def engine() -> PlaneEngine:
     captures: dict[str, Any] = {}
     factories = {
-        "brand_intake": lambda: StubAgent("brand_intake", captures),
         "social_researcher": lambda: StubAgent("social_researcher", captures),
+        "topic_researcher": lambda: StubAgent("topic_researcher", captures),
     }
     return PlaneEngine(
         graph_repo=InMemoryGraphRepo(),
@@ -305,27 +328,56 @@ def engine() -> PlaneEngine:
 
 
 @pytest.mark.asyncio
+async def test_create_task_requires_brand_questionnaire_fields(engine: PlaneEngine) -> None:
+    with pytest.raises(ValidationError) as exc_info:
+        await engine.command(
+            task_id="t0",
+            action="create_task",
+            stage=None,
+            attempt=None,
+            payload={"title": "t0", "task_prompt": "missing intake"},
+            actor="tester",
+        )
+    assert exc_info.value.code == "INVALID_BRAND_QUESTIONNAIRE"
+
+    with pytest.raises(ValidationError) as exc_info:
+        await engine.command(
+            task_id="t0b",
+            action="create_task",
+            stage=None,
+            attempt=None,
+            payload={
+                "title": "t0b",
+                "task_prompt": "missing required intake fields",
+                "brand_questionnaire_answers": {"brand_name": "Acme"},
+            },
+            actor="tester",
+        )
+    assert exc_info.value.code == "BRAND_QUESTIONNAIRE_REQUIRED_FIELDS"
+
+
+@pytest.mark.asyncio
 async def test_validate_blocks_without_prereq_approval(engine: PlaneEngine) -> None:
     await engine.command(
         task_id="t1",
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t1", "task_prompt": "do x"},
+        payload=_create_payload("t1", "do x"),
         actor="tester",
     )
 
     result = await engine.command(
         task_id="t1",
         action="validate_stage",
-        stage="social_researcher",
+        stage="topic_researcher",
         attempt=None,
         payload={},
         actor="tester",
     )
 
     assert result["can_run"] is False
-    assert result["missing_prerequisites"] == ["brand_intake"]
+    assert result["missing_prerequisites"] == ["social_researcher"]
 
 
 @pytest.mark.asyncio
@@ -335,27 +387,8 @@ async def test_context_passes_previous_stage_outputs(engine: PlaneEngine) -> Non
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t2", "task_prompt": "do y", "initial_context": {"seed": 1}},
+        payload=_create_payload("t2", "do y", initial_context={"seed": 1}),
         actor="tester",
-    )
-
-    brand_run = await engine.command(
-        task_id="t2",
-        action="run_stage",
-        stage="brand_intake",
-        attempt=None,
-        payload={},
-        actor="tester",
-    )
-    assert brand_run["attempt"]["execution_status"] == "succeeded"
-
-    await engine.command(
-        task_id="t2",
-        action="review_stage",
-        stage="brand_intake",
-        attempt="latest",
-        payload={"decision": "approved", "note": "ok"},
-        actor="reviewer",
     )
 
     social_run = await engine.command(
@@ -366,10 +399,30 @@ async def test_context_passes_previous_stage_outputs(engine: PlaneEngine) -> Non
         payload={},
         actor="tester",
     )
+    assert social_run["attempt"]["execution_status"] == "succeeded"
 
-    ctx = social_run["attempt"]["input_context_snapshot"]
-    assert "brand_intake" in ctx
-    assert ctx["brand_intake"]["run_id"] == "t2:brand_intake:001"
+    await engine.command(
+        task_id="t2",
+        action="review_stage",
+        stage="social_researcher",
+        attempt="latest",
+        payload={"decision": "approved", "note": "ok"},
+        actor="reviewer",
+    )
+
+    topic_run = await engine.command(
+        task_id="t2",
+        action="run_stage",
+        stage="topic_researcher",
+        attempt=None,
+        payload={},
+        actor="tester",
+    )
+
+    ctx = topic_run["attempt"]["input_context_snapshot"]
+    assert "social_researcher" in ctx
+    assert ctx["social_researcher"]["run_id"] == "t2:social_researcher:001"
+    assert ctx["social_research_questions"]
 
 
 @pytest.mark.asyncio
@@ -379,7 +432,7 @@ async def test_advance_requires_approved_current_stage(engine: PlaneEngine) -> N
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t3", "task_prompt": "do z"},
+        payload=_create_payload("t3", "do z"),
         actor="tester",
     )
 
@@ -397,7 +450,7 @@ async def test_advance_requires_approved_current_stage(engine: PlaneEngine) -> N
     await engine.command(
         task_id="t3",
         action="run_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt=None,
         payload={},
         actor="tester",
@@ -405,7 +458,7 @@ async def test_advance_requires_approved_current_stage(engine: PlaneEngine) -> N
     await engine.command(
         task_id="t3",
         action="review_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt="latest",
         payload={"decision": "approved"},
         actor="reviewer",
@@ -419,7 +472,7 @@ async def test_advance_requires_approved_current_stage(engine: PlaneEngine) -> N
         payload={},
         actor="tester",
     )
-    assert advanced["current_stage"] == "social_researcher"
+    assert advanced["current_stage"] == "topic_researcher"
 
 
 @pytest.mark.asyncio
@@ -429,13 +482,13 @@ async def test_workspace_view_includes_review_queue(engine: PlaneEngine) -> None
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t4", "task_prompt": "do workspace"},
+        payload=_create_payload("t4", "do workspace"),
         actor="tester",
     )
     await engine.command(
         task_id="t4",
         action="run_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt=None,
         payload={},
         actor="tester",
@@ -451,8 +504,8 @@ async def test_workspace_view_includes_review_queue(engine: PlaneEngine) -> None
     )
 
     assert workspace["task"]["task_id"] == "t4"
-    assert workspace["stage_cards"][0]["stage"] == "brand_intake"
-    assert workspace["review_queue"][0]["stage"] == "brand_intake"
+    assert workspace["stage_cards"][0]["stage"] == "social_researcher"
+    assert workspace["review_queue"][0]["stage"] == "social_researcher"
     assert workspace["next_step"]["action"] == "review_stage"
 
 
@@ -463,13 +516,13 @@ async def test_feedback_view_filters_by_stage_and_attempt(engine: PlaneEngine) -
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t5", "task_prompt": "do feedback"},
+        payload=_create_payload("t5", "do feedback"),
         actor="tester",
     )
     run = await engine.command(
         task_id="t5",
         action="run_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt=None,
         payload={},
         actor="tester",
@@ -479,7 +532,7 @@ async def test_feedback_view_filters_by_stage_and_attempt(engine: PlaneEngine) -
     await engine.command(
         task_id="t5",
         action="add_feedback",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt="latest",
         payload={"text": "Need stronger hook", "severity": "major"},
         actor="reviewer",
@@ -488,7 +541,7 @@ async def test_feedback_view_filters_by_stage_and_attempt(engine: PlaneEngine) -
     by_stage = await engine.read(
         view="feedback",
         task_id="t5",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt=None,
         limit=50,
         cursor=None,
@@ -498,7 +551,7 @@ async def test_feedback_view_filters_by_stage_and_attempt(engine: PlaneEngine) -
     by_attempt = await engine.read(
         view="feedback",
         task_id="t5",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt="latest",
         limit=50,
         cursor=None,
@@ -514,7 +567,7 @@ async def test_board_sorted_by_updated_at_with_cursor(engine: PlaneEngine) -> No
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "ta", "task_prompt": "a"},
+        payload=_create_payload("ta", "a"),
         actor="tester",
     )
     await engine.command(
@@ -522,7 +575,7 @@ async def test_board_sorted_by_updated_at_with_cursor(engine: PlaneEngine) -> No
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "tb", "task_prompt": "b"},
+        payload=_create_payload("tb", "b"),
         actor="tester",
     )
 
@@ -558,13 +611,13 @@ async def test_dispatch_task_moves_and_runs_target_stage(engine: PlaneEngine) ->
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t6", "task_prompt": "dispatch me"},
+        payload=_create_payload("t6", "dispatch me"),
         actor="tester",
     )
     await engine.command(
         task_id="t6",
         action="run_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt=None,
         payload={},
         actor="tester",
@@ -572,7 +625,7 @@ async def test_dispatch_task_moves_and_runs_target_stage(engine: PlaneEngine) ->
     await engine.command(
         task_id="t6",
         action="review_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt="latest",
         payload={"decision": "approved"},
         actor="reviewer",
@@ -583,14 +636,14 @@ async def test_dispatch_task_moves_and_runs_target_stage(engine: PlaneEngine) ->
         action="dispatch_task",
         stage=None,
         attempt=None,
-        payload={"target_stage": "social_researcher", "run": True, "reason": "drag_drop"},
+        payload={"target_stage": "topic_researcher", "run": True, "reason": "drag_drop"},
         actor="tester",
     )
 
-    assert dispatched["dispatched"]["to"] == "social_researcher"
-    assert dispatched["attempt"]["stage"] == "social_researcher"
+    assert dispatched["dispatched"]["to"] == "topic_researcher"
+    assert dispatched["attempt"]["stage"] == "topic_researcher"
     assert dispatched["attempt"]["execution_status"] == "succeeded"
-    assert dispatched["task"]["current_stage"] == "social_researcher"
+    assert dispatched["task"]["current_stage"] == "topic_researcher"
 
 
 @pytest.mark.asyncio
@@ -600,7 +653,7 @@ async def test_update_task_brand_questionnaire_answers(engine: PlaneEngine) -> N
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t6b", "task_prompt": "update intake"},
+        payload=_create_payload("t6b", "update intake"),
         actor="tester",
     )
 
@@ -632,14 +685,14 @@ async def test_dispatch_task_blocks_when_prerequisite_running(engine: PlaneEngin
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t7", "task_prompt": "block me"},
+        payload=_create_payload("t7", "block me"),
         actor="tester",
     )
 
     task = await engine.tasks_repo.get("t7")
     assert task is not None
-    task["stage_summary"]["brand_intake"]["latest_approved_attempt_id"] = "approved:1"
-    task["stage_summary"]["brand_intake"]["latest_execution_status"] = "running"
+    task["stage_summary"]["social_researcher"]["latest_approved_attempt_id"] = "approved:1"
+    task["stage_summary"]["social_researcher"]["latest_execution_status"] = "running"
 
     with pytest.raises(ValidationError) as exc_info:
         await engine.command(
@@ -647,7 +700,7 @@ async def test_dispatch_task_blocks_when_prerequisite_running(engine: PlaneEngin
             action="dispatch_task",
             stage=None,
             attempt=None,
-            payload={"target_stage": "social_researcher", "run": True},
+            payload={"target_stage": "topic_researcher", "run": True},
             actor="tester",
         )
     assert exc_info.value.code == "PREREQUISITE_RUNNING"
@@ -660,18 +713,18 @@ async def test_run_stage_blocks_if_stage_already_running(engine: PlaneEngine) ->
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t8", "task_prompt": "running lock"},
+        payload=_create_payload("t8", "running lock"),
         actor="tester",
     )
     task = await engine.tasks_repo.get("t8")
     assert task is not None
-    task["stage_summary"]["brand_intake"]["latest_execution_status"] = "running"
+    task["stage_summary"]["social_researcher"]["latest_execution_status"] = "running"
 
     with pytest.raises(ValidationError) as exc_info:
         await engine.command(
             task_id="t8",
             action="run_stage",
-            stage="brand_intake",
+            stage="social_researcher",
             attempt=None,
             payload={},
             actor="tester",
@@ -686,7 +739,7 @@ async def test_kanban_view_groups_tasks_by_current_stage(engine: PlaneEngine) ->
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t9a", "task_prompt": "in first stage"},
+        payload=_create_payload("t9a", "in first stage"),
         actor="tester",
     )
     await engine.command(
@@ -694,13 +747,13 @@ async def test_kanban_view_groups_tasks_by_current_stage(engine: PlaneEngine) ->
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t9b", "task_prompt": "move forward"},
+        payload=_create_payload("t9b", "move forward"),
         actor="tester",
     )
     await engine.command(
         task_id="t9b",
         action="run_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt=None,
         payload={},
         actor="tester",
@@ -708,7 +761,7 @@ async def test_kanban_view_groups_tasks_by_current_stage(engine: PlaneEngine) ->
     await engine.command(
         task_id="t9b",
         action="review_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt="latest",
         payload={"decision": "approved"},
         actor="reviewer",
@@ -732,8 +785,8 @@ async def test_kanban_view_groups_tasks_by_current_stage(engine: PlaneEngine) ->
     )
 
     by_stage = {col["stage"]: col for col in board["columns"]}
-    assert any(task["task_id"] == "t9a" for task in by_stage["brand_intake"]["tasks"])
-    assert any(task["task_id"] == "t9b" for task in by_stage["social_researcher"]["tasks"])
+    assert any(task["task_id"] == "t9a" for task in by_stage["social_researcher"]["tasks"])
+    assert any(task["task_id"] == "t9b" for task in by_stage["topic_researcher"]["tasks"])
     assert board["summary"]["active"] == 2
 
 
@@ -744,13 +797,13 @@ async def test_task_detail_view_returns_outputs_and_activity(engine: PlaneEngine
         action="create_task",
         stage=None,
         attempt=None,
-        payload={"title": "t10", "task_prompt": "detail snapshot"},
+        payload=_create_payload("t10", "detail snapshot"),
         actor="tester",
     )
     await engine.command(
         task_id="t10",
         action="run_stage",
-        stage="brand_intake",
+        stage="social_researcher",
         attempt=None,
         payload={},
         actor="tester",
@@ -766,9 +819,10 @@ async def test_task_detail_view_returns_outputs_and_activity(engine: PlaneEngine
     )
 
     assert detail["task"]["task_id"] == "t10"
-    assert detail["overview"]["current_stage"] == "brand_intake"
+    assert detail["overview"]["current_stage"] == "social_researcher"
+    assert detail["overview"]["social_research_questions"]
     first_stage = detail["outputs_by_stage"][0]
-    assert first_stage["stage"] == "brand_intake"
+    assert first_stage["stage"] == "social_researcher"
     assert len(first_stage["attempts"]) == 1
     assert first_stage["attempts"][0]["execution_status"] == "succeeded"
     assert len(detail["activity"]) >= 2

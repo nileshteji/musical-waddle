@@ -8,6 +8,7 @@ from video_gen.agents._json_utils import context_to_json, parse_json_object
 from video_gen.core.agent import BaseAgent
 from video_gen.core.env import get_env
 from video_gen.core.models import AgentInput, LLMResponse, LLMTool
+from video_gen.intake import build_social_research_questions
 
 
 class PlatformInsight(BaseModel):
@@ -55,9 +56,10 @@ class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
         return self.SYSTEM_PROMPT
 
     def user_prompt(self, agent_input: AgentInput) -> str:
-        brand_questions = (
-            ((agent_input.context.get("brand_intake") or {}).get("result") or {}).get("social_research_questions") or []
-        )
+        brand_questions = agent_input.context.get("social_research_questions") or []
+        if not brand_questions:
+            answers = dict(agent_input.context.get("brand_questionnaire_answers") or {})
+            brand_questions = build_social_research_questions(answers)
         question_block = ""
         if brand_questions:
             question_lines = "\n".join(f"- {q}" for q in brand_questions)

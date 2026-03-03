@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import Any
 from typing import Protocol
 
 from video_gen.core.models import LLMRequest, LLMResponse
@@ -11,6 +12,9 @@ class BrainHandler(Protocol):
     name: str
 
     def supports(self, request: LLMRequest) -> bool:
+        ...
+
+    def handle_tools(self, request: LLMRequest) -> list[Any] | None:
         ...
 
     async def infer(self, request: LLMRequest) -> LLMResponse:

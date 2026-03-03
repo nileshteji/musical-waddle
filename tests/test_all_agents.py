@@ -3,7 +3,6 @@ from __future__ import annotations
 import pytest
 
 from video_gen.agents import (
-    BrandIntakeAgent,
     CreativeAgent,
     ImageGeneratorAgent,
     ScriptWriterAgent,
@@ -13,12 +12,53 @@ from video_gen.agents import (
     VeoFrameForgeAgent,
     VideoAssemblerAgent,
 )
-from video_gen.core.models import AgentInput, LLMResponse
+from video_gen.core.models import AgentInput, LLMResponse, LLMTool
 
 
 def test_social_researcher_system_prompt_defined() -> None:
     agent = SocialResearcherAgent()
     assert agent.system_prompt()
+    assert agent.enabled_tools == [LLMTool.SEARCH]
+
+
+def test_social_researcher_user_prompt_uses_context_questions() -> None:
+    agent = SocialResearcherAgent()
+    prompt = agent.user_prompt(
+        AgentInput(
+            task="Launch campaign",
+            context={
+                "social_research_questions": [
+                    "Which hooks convert for Gen Z buyers?",
+                ]
+            },
+        )
+    )
+    assert "Which hooks convert for Gen Z buyers?" in prompt
+
+
+def test_social_researcher_user_prompt_derives_questions_from_brand_answers() -> None:
+    agent = SocialResearcherAgent()
+    prompt = agent.user_prompt(
+        AgentInput(
+            task="Launch campaign",
+            context={
+                "brand_questionnaire_answers": {
+                    "brand_name": "Acme",
+                    "target_audience": "startup founders",
+                    "primary_goal": "qualified signups",
+                    "tone_profile": ["credible"],
+                    "differentiators": ["faster onboarding"],
+                    "constraints": ["avoid hype words"],
+                }
+            },
+        )
+    )
+    assert "faster onboarding" in prompt
+
+
+def test_topic_researcher_enables_search_tool() -> None:
+    agent = TopicResearcherAgent()
+    assert agent.enabled_tools == [LLMTool.SEARCH]
 
 
 def test_script_writer_parse_fenced_json() -> None:
@@ -80,24 +120,6 @@ def test_topic_researcher_parse() -> None:
         AgentInput(task="AI video"),
     )
     assert output.topic == "AI video"
-
-
-def test_brand_intake_parse() -> None:
-    agent = BrandIntakeAgent()
-    output = agent.parse_output(
-        LLMResponse(
-            content=(
-                '{"brand_name":"Acme","brand_summary":"Tools for creators","target_audience":"Creators",'
-                '"tone_profile":["confident"],"brand_values":["clarity"],"primary_goal":"awareness",'
-                '"differentiators":["faster workflow"],"competitors":["OtherCo"],'
-                '"color_palette":[{"hex":"#0EA5E9","name":"Sky Blue"}],'
-                '"constraints":["avoid superlatives"],'
-                '"social_research_questions":["Which hooks convert?"],"confidence_notes":"good"}'
-            )
-        ),
-        AgentInput(task="Brand intake"),
-    )
-    assert output.brand_name == "Acme"
 
 
 def test_creative_parse() -> None:

@@ -5,8 +5,7 @@ from __future__ import annotations
 from collections import deque
 
 DEFAULT_STAGE_GRAPH: dict[str, list[str]] = {
-    "brand_intake": [],
-    "social_researcher": ["brand_intake"],
+    "social_researcher": [],
     "topic_researcher": ["social_researcher"],
     "script_writer": ["topic_researcher"],
     "creative": ["script_writer"],

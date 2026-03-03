@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
-import { DndContext, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
+import { DndContext, DragOverlay, PointerSensor, useDraggable, useDroppable, useSensor, useSensors } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy } from '@dnd-kit/sortable';
 
 import { useAdaptivePoll } from '../hooks/useAdaptivePoll';
@@ -9,13 +9,15 @@ import { generateTaskId } from '../lib/taskId';
 
 const TABS = ['overview', 'activity', 'outputs'];
 
-const BRAND_INTAKE_PROMPTS = [
-  'What is your brand summary?',
-  'Who is your primary target audience?',
-  'What is the primary campaign goal?',
-  'What tone should the content use?',
-  'What differentiates your brand from competitors?',
-  'Are there constraints the creative must follow?',
+const REQUIRED_INTAKE_FIELDS = [
+  { key: 'title', label: 'Title' },
+  { key: 'prompt', label: 'Prompt' },
+  { key: 'brandSummary', label: 'Brand summary' },
+  { key: 'targetAudience', label: 'Target audience' },
+  { key: 'primaryGoal', label: 'Primary goal' },
+  { key: 'toneProfile', label: 'Tone profile' },
+  { key: 'differentiators', label: 'Differentiators' },
+  { key: 'constraints', label: 'Constraints' },
 ];
 
 const INTAKE_DEFAULTS = {
@@ -43,6 +45,8 @@ export default function AgentBoardPage({ onSyncState }) {
   const [reviewNote, setReviewNote] = useState('');
   const [errorText, setErrorText] = useState('');
   const [toasts, setToasts] = useState([]);
+  const [activeDragTask, setActiveDragTask] = useState(null);
+  const [isCreateModalOpen, setIsCreateModalOpen] = useState(false);
 
   const [createIntakeDraft, setCreateIntakeDraft] = useState({ ...INTAKE_DEFAULTS });
   const [drawerIntakeDraft, setDrawerIntakeDraft] = useState({ ...INTAKE_DEFAULTS });
@@ -114,6 +118,29 @@ export default function AgentBoardPage({ onSyncState }) {
     setDrawerDraftTaskId(nextTaskId);
   }, [detail?.task, drawerDraftTaskId]);
 
+  useEffect(() => {
+    if (!taskId && !isCreateModalOpen) return undefined;
+    const onKeyDown = (event) => {
+      if (event.key !== 'Escape') return;
+      if (taskId) {
+        navigate('/');
+        return;
+      }
+      setIsCreateModalOpen(false);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isCreateModalOpen, navigate, taskId]);
+
+  useEffect(() => {
+    if (!taskId && !isCreateModalOpen) return undefined;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = prevOverflow;
+    };
+  }, [isCreateModalOpen, taskId]);
+
   const filteredColumns = useMemo(() => {
     const q = query.trim().toLowerCase();
     if (!q) return kanban.columns || [];
@@ -129,12 +156,28 @@ export default function AgentBoardPage({ onSyncState }) {
     }));
   }, [kanban.columns, query]);
 
+  const createValidation = useMemo(() => {
+    const missing = [];
+    if (!String(title || '').trim()) missing.push('Title');
+    if (!String(prompt || '').trim()) missing.push('Prompt');
+    if (!String(createIntakeDraft.brandSummary || '').trim()) missing.push('Brand summary');
+    if (!String(createIntakeDraft.targetAudience || '').trim()) missing.push('Target audience');
+    if (!String(createIntakeDraft.primaryGoal || '').trim()) missing.push('Primary goal');
+    if (parseListInput(createIntakeDraft.toneProfile).length === 0) missing.push('Tone profile');
+    if (parseListInput(createIntakeDraft.differentiators).length === 0) missing.push('Differentiators');
+    if (parseListInput(createIntakeDraft.constraints).length === 0) missing.push('Constraints');
+    return {
+      isValid: missing.length === 0,
+      missing,
+    };
+  }, [createIntakeDraft, prompt, title]);
+
   const createTask = useCallback(async () => {
-    const taskPrompt = prompt.trim();
-    if (!taskPrompt) {
-      publishError({ message: 'Task prompt is required.' }, 'Task prompt is required.');
+    if (!createValidation.isValid) {
+      publishError({ message: `Missing required fields: ${createValidation.missing.join(', ')}` });
       return;
     }
+    const taskPrompt = prompt.trim();
 
     setIsCreatingTask(true);
     setErrorText('');
@@ -174,6 +217,7 @@ export default function AgentBoardPage({ onSyncState }) {
       setPrompt('');
       setCreateIntakeDraft({ ...INTAKE_DEFAULTS });
       setErrorText('');
+      setIsCreateModalOpen(false);
       pushToast('success', `Created task ${createdTaskId}`);
       navigate(`/tasks/${createdTaskId}`);
       await refresh();
@@ -182,7 +226,7 @@ export default function AgentBoardPage({ onSyncState }) {
     } finally {
       setIsCreatingTask(false);
     }
-  }, [createIntakeDraft, navigate, prompt, publishError, pushToast, refresh, title]);
+  }, [createIntakeDraft, createValidation, navigate, prompt, publishError, pushToast, refresh, title]);
 
   const saveDrawerIntake = useCallback(async () => {
     if (!taskId || !detail?.task) return;
@@ -213,6 +257,7 @@ export default function AgentBoardPage({ onSyncState }) {
 
   const handleDragEnd = useCallback(
     async ({ active, over }) => {
+      setActiveDragTask(null);
       if (!over) return;
       const draggedTaskId = active?.data?.current?.taskId;
       const targetStage = String(over.id || '').replace('stage:', '');
@@ -228,6 +273,20 @@ export default function AgentBoardPage({ onSyncState }) {
       }
     },
     [publishError, pushToast, refresh],
+  );
+
+  const handleDragStart = useCallback(
+    ({ active }) => {
+      const draggedTaskId = active?.data?.current?.taskId;
+      if (!draggedTaskId) {
+        setActiveDragTask(null);
+        return;
+      }
+      const allTasks = (kanban.columns || []).flatMap((column) => column.tasks || []);
+      const draggedTask = allTasks.find((item) => item.task_id === draggedTaskId) || null;
+      setActiveDragTask(draggedTask);
+    },
+    [kanban.columns],
   );
 
   const runStage = useCallback(
@@ -304,9 +363,7 @@ export default function AgentBoardPage({ onSyncState }) {
   const reviewState = detail?.review_state || {};
   const blockers = detail?.overview?.blockers || {};
 
-  const brandIntakeLatestOutput =
-    detail?.outputs_by_stage?.find((stageBlock) => stageBlock.stage === 'brand_intake')?.attempts?.[0]?.parsed_output || {};
-  const generatedResearchQuestions = brandIntakeLatestOutput.social_research_questions || [];
+  const generatedResearchQuestions = detail?.overview?.social_research_questions || [];
 
   return (
     <section className="page board-page">
@@ -349,51 +406,22 @@ export default function AgentBoardPage({ onSyncState }) {
       <section className="create-task-panel">
         <div className="panel-title-row">
           <h3>Create Task</h3>
-          <div className="meta">Task ID is generated on client-side.</div>
-        </div>
-        <div className="create-grid">
-          <label>
-            Title
-            <input placeholder="Spring launch storyboard" value={title} onChange={(event) => setTitle(event.target.value)} />
-          </label>
-          <label className="wide">
-            Prompt
-            <input
-              placeholder="Create a short product video focused on conversions and clear CTA."
-              value={prompt}
-              onChange={(event) => setPrompt(event.target.value)}
-            />
-          </label>
-          <div className="create-actions">
-            <button
-              disabled={isCreatingTask}
-              onClick={() =>
-                createTask().catch((error) => {
-                  publishError(error, 'Failed to create task.');
-                })
-              }
-            >
-              {isCreatingTask ? 'Creating...' : 'Create Task'}
+          <div className="create-toolbar">
+            <button className="secondary" onClick={() => setIsCreateModalOpen(true)}>
+              New Task
             </button>
           </div>
+        </div>
+        <div className="create-task-layout">
+          <div className="meta">Tasks start directly at `social_researcher`. Intake answers are required at creation.</div>
           <label>
             Search Cards
             <input placeholder="Search id, title, prompt" value={query} onChange={(event) => setQuery(event.target.value)} />
           </label>
         </div>
-
-        <article className="intake-questionnaire">
-          <h4>Brand Intake Questions</h4>
-          <ul className="question-list">
-            {BRAND_INTAKE_PROMPTS.map((item) => (
-              <li key={item}>{item}</li>
-            ))}
-          </ul>
-          <IntakeFields draft={createIntakeDraft} onChange={setCreateIntakeDraft} />
-        </article>
       </section>
 
-      <DndContext sensors={sensors} onDragEnd={handleDragEnd}>
+      <DndContext sensors={sensors} onDragStart={handleDragStart} onDragEnd={handleDragEnd} onDragCancel={() => setActiveDragTask(null)}>
         <div className="kanban-wrap">
           {filteredColumns.map((column) => (
             <AgentColumn
@@ -405,163 +433,281 @@ export default function AgentBoardPage({ onSyncState }) {
             />
           ))}
         </div>
+        <DragOverlay>
+          {activeDragTask ? (
+            <article className="drag-overlay-card">
+              <strong>{activeDragTask.title || 'Untitled task'}</strong>
+              <div className="meta">{activeDragTask.task_id}</div>
+              <div className="task-ticket-prompt">{String(activeDragTask.task_prompt || '').slice(0, 130)}</div>
+              <div className="meta">{activeDragTask.activity_label || '-'}</div>
+            </article>
+          ) : null}
+        </DragOverlay>
       </DndContext>
 
-      {taskId && detail && (
-        <aside className="task-drawer" role="dialog" aria-label="Task details drawer">
-          <div className="drawer-head">
-            <div>
-              <h3>{detail.task?.title || detail.task?.task_id || taskId}</h3>
-              <div className="meta">{detail.task?.task_id} | current: {detail.task?.current_stage || '-'}</div>
-            </div>
-            <button className="secondary" onClick={() => navigate('/')}>
-              Close
-            </button>
-          </div>
-
-          <div className="drawer-prompt">{detail.task?.task_prompt || '-'}</div>
-
-          <div className="tab-row">
-            {TABS.map((id) => (
-              <button key={id} className={tab === id ? '' : 'secondary'} onClick={() => setTab(id)}>
-                {id}
+      {isCreateModalOpen && (
+        <div
+          className="create-modal-overlay"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget && !isCreatingTask) {
+              setIsCreateModalOpen(false);
+            }
+          }}
+        >
+          <aside className="create-modal" role="dialog" aria-modal="true" aria-label="Create task">
+            <div className="create-modal-head">
+              <div>
+                <h3>New Task</h3>
+                <div className="meta">Complete required fields to create a task.</div>
+              </div>
+              <button
+                className="secondary"
+                disabled={isCreatingTask}
+                onClick={() => {
+                  setIsCreateModalOpen(false);
+                }}
+              >
+                Close
               </button>
-            ))}
-          </div>
+            </div>
+            <div className="create-grid">
+              <label>
+                Title
+                <input
+                  placeholder="Spring launch storyboard"
+                  value={title}
+                  onChange={(event) => setTitle(event.target.value)}
+                />
+              </label>
+              <label className="wide">
+                Prompt
+                <textarea
+                  placeholder="Create a short product video focused on conversions and clear CTA."
+                  rows={3}
+                  value={prompt}
+                  onChange={(event) => setPrompt(event.target.value)}
+                  onKeyDown={(event) => {
+                    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+                      event.preventDefault();
+                      createTask().catch((error) => {
+                        publishError(error, 'Failed to create task.');
+                      });
+                    }
+                  }}
+                />
+                <span className="meta">Tip: press Cmd/Ctrl + Enter to create a task.</span>
+              </label>
+            </div>
+            <div className="required-note">
+              Required: {REQUIRED_INTAKE_FIELDS.map((item) => item.label).join(', ')}
+            </div>
+            {!createValidation.isValid && (
+              <ul className="validation-list">
+                {createValidation.missing.map((field) => (
+                  <li key={field}>{field} is required.</li>
+                ))}
+              </ul>
+            )}
+            <IntakeFields draft={createIntakeDraft} onChange={setCreateIntakeDraft} />
+            <div className="create-actions">
+              <button
+                disabled={isCreatingTask || !createValidation.isValid}
+                onClick={() =>
+                  createTask().catch((error) => {
+                    publishError(error, 'Failed to create task.');
+                  })
+                }
+              >
+                {isCreatingTask ? 'Creating...' : 'Create Task'}
+              </button>
+            </div>
+          </aside>
+        </div>
+      )}
 
-          {tab === 'overview' && (
-            <div className="drawer-section">
-              <article className="drawer-card">
-                <div className="meta">Current activity</div>
-                <div>{detail.overview?.current_step?.title || '-'}</div>
-                <div className="meta">{detail.overview?.current_step?.detail || '-'}</div>
-              </article>
-
-              <article className="drawer-card">
-                <div className="meta">Blockers</div>
-                <div>Missing prerequisites: {(blockers.missing_prerequisites || []).join(', ') || '-'}</div>
-                <div>Running prerequisites: {(blockers.running_prerequisites || []).join(', ') || '-'}</div>
-              </article>
-
-              <article className="drawer-card">
-                <div className="meta">Brand Intake Questionnaire</div>
-                <IntakeFields draft={drawerIntakeDraft} onChange={setDrawerIntakeDraft} />
-                <button onClick={saveDrawerIntake} disabled={isSavingIntake}>
-                  {isSavingIntake ? 'Saving...' : 'Save Intake Answers'}
-                </button>
-              </article>
-
-              <article className="drawer-card">
-                <div className="meta">Generated Social Research Questions</div>
-                {generatedResearchQuestions.length === 0 && (
-                  <div className="empty-state">Run `brand_intake` to generate social research questions.</div>
-                )}
-                {generatedResearchQuestions.length > 0 && (
-                  <ul className="question-list compact">
-                    {generatedResearchQuestions.map((item) => (
-                      <li key={item}>{item}</li>
-                    ))}
-                  </ul>
-                )}
-              </article>
-
-              <article className="drawer-card">
-                <div className="meta">Review and actions</div>
+      {taskId && (
+        <div
+          className="task-modal-overlay"
+          role="presentation"
+          onClick={(event) => {
+            if (event.target === event.currentTarget) navigate('/');
+          }}
+        >
+          <aside className="task-drawer" role="dialog" aria-modal="true" aria-label="Task details">
+          {detail ? (
+            <>
+              <div className="drawer-head">
                 <div>
-                  Status: {reviewState.latest_execution_status || '-'} / {reviewState.latest_review_status || '-'}
+                  <h3>{detail.task?.title || detail.task?.task_id || taskId}</h3>
+                  <div className="meta">{detail.task?.task_id} | current: {detail.task?.current_stage || '-'}</div>
                 </div>
-                <div className="review-actions">
-                  <button className="secondary" onClick={approveCurrent}>
-                    Approve Current Stage
-                  </button>
-                  <button className="secondary" onClick={advanceTask}>
-                    Advance Task
-                  </button>
-                </div>
-                <label>
-                  Request changes note
-                  <textarea
-                    value={reviewNote}
-                    placeholder="Explain what needs to change in this iteration"
-                    onChange={(event) => setReviewNote(event.target.value)}
-                  />
-                </label>
-                <button className="danger" onClick={requestChangesCurrent}>
-                  Request Changes
+                <button className="secondary" onClick={() => navigate('/')}>
+                  Close
                 </button>
+              </div>
+
+              <div className="drawer-prompt">{detail.task?.task_prompt || '-'}</div>
+
+              <div className="tab-row">
+                {TABS.map((id) => (
+                  <button key={id} className={tab === id ? '' : 'secondary'} onClick={() => setTab(id)}>
+                    {id}
+                  </button>
+                ))}
+              </div>
+
+              {tab === 'overview' && (
+                <div className="drawer-section">
+                  <article className="drawer-card">
+                    <div className="meta">Current activity</div>
+                    <div>{detail.overview?.current_step?.title || '-'}</div>
+                    <div className="meta">{detail.overview?.current_step?.detail || '-'}</div>
+                  </article>
+
+                  <article className="drawer-card">
+                    <div className="meta">Blockers</div>
+                    <div>Missing prerequisites: {(blockers.missing_prerequisites || []).join(', ') || '-'}</div>
+                    <div>Running prerequisites: {(blockers.running_prerequisites || []).join(', ') || '-'}</div>
+                  </article>
+
+                  <article className="drawer-card">
+                    <div className="meta">Brand Intake Questionnaire</div>
+                    <IntakeFields draft={drawerIntakeDraft} onChange={setDrawerIntakeDraft} />
+                    <button onClick={saveDrawerIntake} disabled={isSavingIntake}>
+                      {isSavingIntake ? 'Saving...' : 'Save Intake Answers'}
+                    </button>
+                  </article>
+
+                  <article className="drawer-card">
+                    <div className="meta">Generated Social Research Questions</div>
+                    {generatedResearchQuestions.length === 0 && (
+                      <div className="empty-state">Complete and save intake answers to generate social research questions.</div>
+                    )}
+                    {generatedResearchQuestions.length > 0 && (
+                      <ul className="question-list compact">
+                        {generatedResearchQuestions.map((item) => (
+                          <li key={item}>{item}</li>
+                        ))}
+                      </ul>
+                    )}
+                  </article>
+
+                  <article className="drawer-card">
+                    <div className="meta">Review and actions</div>
+                    <div>
+                      Status: {reviewState.latest_execution_status || '-'} / {reviewState.latest_review_status || '-'}
+                    </div>
+                    <div className="review-actions">
+                      <button className="secondary" onClick={approveCurrent}>
+                        Approve Current Stage
+                      </button>
+                      <button className="secondary" onClick={advanceTask}>
+                        Advance Task
+                      </button>
+                    </div>
+                    <label>
+                      Request changes note
+                      <textarea
+                        value={reviewNote}
+                        placeholder="Explain what needs to change in this iteration"
+                        onChange={(event) => setReviewNote(event.target.value)}
+                      />
+                    </label>
+                    <button className="danger" onClick={requestChangesCurrent}>
+                      Request Changes
+                    </button>
+                  </article>
+                </div>
+              )}
+
+              {tab === 'activity' && (
+                <div className="drawer-section">
+                  {(detail.activity || []).map((item) => (
+                    <article key={item.event_id || `${item.event_type}-${item.created_at}`} className="drawer-card">
+                      <div className="attempt-row">
+                        <strong>{item.event_type}</strong>
+                        <span className="meta">{item.created_at || '-'}</span>
+                      </div>
+                      <div className="meta">
+                        {item.stage || '-'} {item.attempt_id ? `| ${item.attempt_id}` : ''}
+                      </div>
+                      {item.payload && <pre>{formatJson(item.payload)}</pre>}
+                    </article>
+                  ))}
+                  {(detail.activity || []).length === 0 && <div className="empty-state">No activity events yet.</div>}
+                </div>
+              )}
+
+              {tab === 'outputs' && (
+                <div className="drawer-section">
+                  {(detail.outputs_by_stage || []).map((stageBlock) => (
+                    <details key={stageBlock.stage} className="stage-output-group" open={stageBlock.stage === detail.task?.current_stage}>
+                      <summary>
+                        <strong>{stageBlock.display_name}</strong>
+                        <span className="meta">
+                          latest: {stageBlock.latest_execution_status || '-'} / {stageBlock.latest_review_status || '-'}
+                        </span>
+                      </summary>
+                      <div className="stage-output-body">
+                        <div className="review-actions">
+                          <button onClick={() => runStage(stageBlock.stage)}>Re-run Agent</button>
+                        </div>
+                        {(stageBlock.attempts || []).length === 0 && <div className="empty-state">No outputs yet for this agent.</div>}
+                        {(stageBlock.attempts || []).map((attempt) => (
+                          <article key={attempt.attempt_id} className="attempt-output-card">
+                            <div className="attempt-row">
+                              <strong>Iteration {attempt.attempt_no || '?'}</strong>
+                              <span className={`pill ${statusToPill(attempt.execution_status, attempt.review_status)}`}>
+                                {attempt.execution_status || '-'} / {attempt.review_status || '-'}
+                              </span>
+                            </div>
+                            <div className="meta">{attempt.finished_at || attempt.started_at || '-'}</div>
+
+                            <div className="artifact-grid">
+                              {(attempt.artifact_refs || []).map((refItem) => (
+                                <ArtifactCard key={`${attempt.attempt_id}:${refItem.relative_path}:${refItem.field}`} refItem={refItem} />
+                              ))}
+                              {(attempt.artifact_refs || []).length === 0 && (
+                                <div className="empty-state">No artifacts attached for this iteration.</div>
+                              )}
+                            </div>
+
+                            <details className="json-details">
+                              <summary>Output (expand to view)</summary>
+                              <pre>{formatJson(attempt.parsed_output || {})}</pre>
+                            </details>
+                          </article>
+                        ))}
+                      </div>
+                    </details>
+                  ))}
+                </div>
+              )}
+
+              <details className="advanced-panel">
+                <summary>Technical</summary>
+                <pre>{formatJson(detail)}</pre>
+              </details>
+            </>
+          ) : (
+            <div className="drawer-section">
+              <div className="drawer-head">
+                <div>
+                  <h3>{taskId}</h3>
+                  <div className="meta">Loading task details...</div>
+                </div>
+                <button className="secondary" onClick={() => navigate('/')}>
+                  Close
+                </button>
+              </div>
+              <article className="drawer-card">
+                <div className="meta">Fetching latest task state and outputs.</div>
               </article>
             </div>
           )}
-
-          {tab === 'activity' && (
-            <div className="drawer-section">
-              {(detail.activity || []).map((item) => (
-                <article key={item.event_id || `${item.event_type}-${item.created_at}`} className="drawer-card">
-                  <div className="attempt-row">
-                    <strong>{item.event_type}</strong>
-                    <span className="meta">{item.created_at || '-'}</span>
-                  </div>
-                  <div className="meta">
-                    {item.stage || '-'} {item.attempt_id ? `| ${item.attempt_id}` : ''}
-                  </div>
-                  {item.payload && <pre>{formatJson(item.payload)}</pre>}
-                </article>
-              ))}
-              {(detail.activity || []).length === 0 && <div className="empty-state">No activity events yet.</div>}
-            </div>
-          )}
-
-          {tab === 'outputs' && (
-            <div className="drawer-section">
-              {(detail.outputs_by_stage || []).map((stageBlock) => (
-                <details key={stageBlock.stage} className="stage-output-group" open={stageBlock.stage === detail.task?.current_stage}>
-                  <summary>
-                    <strong>{stageBlock.display_name}</strong>
-                    <span className="meta">
-                      latest: {stageBlock.latest_execution_status || '-'} / {stageBlock.latest_review_status || '-'}
-                    </span>
-                  </summary>
-                  <div className="stage-output-body">
-                    <div className="review-actions">
-                      <button onClick={() => runStage(stageBlock.stage)}>Re-run Agent</button>
-                    </div>
-                    {(stageBlock.attempts || []).length === 0 && <div className="empty-state">No outputs yet for this agent.</div>}
-                    {(stageBlock.attempts || []).map((attempt) => (
-                      <article key={attempt.attempt_id} className="attempt-output-card">
-                        <div className="attempt-row">
-                          <strong>Iteration {attempt.attempt_no || '?'}</strong>
-                          <span className={`pill ${statusToPill(attempt.execution_status, attempt.review_status)}`}>
-                            {attempt.execution_status || '-'} / {attempt.review_status || '-'}
-                          </span>
-                        </div>
-                        <div className="meta">{attempt.finished_at || attempt.started_at || '-'}</div>
-
-                        <div className="artifact-grid">
-                          {(attempt.artifact_refs || []).map((refItem) => (
-                            <ArtifactCard key={`${attempt.attempt_id}:${refItem.relative_path}:${refItem.field}`} refItem={refItem} />
-                          ))}
-                          {(attempt.artifact_refs || []).length === 0 && (
-                            <div className="empty-state">No artifacts attached for this iteration.</div>
-                          )}
-                        </div>
-
-                        <details className="json-details">
-                          <summary>Output (expand to view)</summary>
-                          <pre>{formatJson(attempt.parsed_output || {})}</pre>
-                        </details>
-                      </article>
-                    ))}
-                  </div>
-                </details>
-              ))}
-            </div>
-          )}
-
-          <details className="advanced-panel">
-            <summary>Technical</summary>
-            <pre>{formatJson(detail)}</pre>
-          </details>
-        </aside>
+          </aside>
+        </div>
       )}
 
       <div className="toast-stack" aria-live="polite" aria-atomic="true">
@@ -614,14 +760,26 @@ function DraggableTaskCard({ task, stage, onOpenTask }) {
   };
 
   return (
-    <article ref={setNodeRef} style={style} className="task-ticket" {...listeners} {...attributes}>
-      <button className="task-ticket-open" onClick={() => onOpenTask(task.task_id)}>
-        <strong>{task.title || 'Untitled task'}</strong>
-        <div className="meta">{task.task_id}</div>
-        <div className="task-ticket-prompt">{String(task.task_prompt || '').slice(0, 130)}</div>
-        <div className="meta">{task.activity_label || '-'}</div>
-        <div className="meta">Updated: {formatStamp(task.updated_at)}</div>
-      </button>
+    <article ref={setNodeRef} style={style} className="task-ticket">
+      <div className="task-ticket-body">
+        <button type="button" className="task-ticket-open" onClick={() => onOpenTask(task.task_id)}>
+          <strong>{task.title || 'Untitled task'}</strong>
+          <div className="meta">{task.task_id}</div>
+          <div className="task-ticket-prompt">{String(task.task_prompt || '').slice(0, 130)}</div>
+          <div className="meta">{task.activity_label || '-'}</div>
+          <div className="meta">Updated: {formatStamp(task.updated_at)}</div>
+        </button>
+        <button
+          type="button"
+          className="task-ticket-drag"
+          aria-label={`Drag task ${task.task_id} from ${stage}`}
+          title="Drag to another agent"
+          {...listeners}
+          {...attributes}
+        >
+          ⋮⋮
+        </button>
+      </div>
     </article>
   );
 }

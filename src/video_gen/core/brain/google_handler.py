@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from video_gen.core.models import LLMRequest, LLMResponse, LLMTool
@@ -12,6 +13,8 @@ try:
 except Exception:  # pragma: no cover - dependency/runtime guard
     genai = None  # type: ignore[assignment]
     types = None  # type: ignore[assignment]
+
+logger = logging.getLogger(__name__)
 
 
 class GoogleBrainHandler:
@@ -41,6 +44,14 @@ class GoogleBrainHandler:
         if genai is None or types is None:
             raise RuntimeError("google-genai SDK is not installed")
 
+        search_enabled = LLMTool.SEARCH in request.enabled_tools or bool(request.provider_extra.get("google_search"))
+        logger.info(
+            "Google inference start: provider=%s model=%s messages=%s search_enabled=%s",
+            request.provider,
+            request.model,
+            len(request.messages),
+            search_enabled,
+        )
         client = genai.Client(api_key=request.api_key)
 
         contents: list[Any] = []
@@ -67,7 +78,11 @@ class GoogleBrainHandler:
         elif request.response_format and request.response_format.get("type") == "json_object":
             config.response_mime_type = "application/json"
 
-        response = client.models.generate_content(model=request.model, contents=contents, config=config)
+        try:
+            response = client.models.generate_content(model=request.model, contents=contents, config=config)
+        except Exception:
+            logger.exception("Google inference request failed: model=%s", request.model)
+            raise
 
         content = ""
         if response.candidates and response.candidates[0].content:
@@ -86,4 +101,10 @@ class GoogleBrainHandler:
                 "total_tokens": prompt_tokens + completion_tokens,
             }
 
+        logger.info(
+            "Google inference completed: model=%s content_chars=%s total_tokens=%s",
+            request.model,
+            len(content),
+            (usage or {}).get("total_tokens"),
+        )
         return LLMResponse(content=content, usage=usage)

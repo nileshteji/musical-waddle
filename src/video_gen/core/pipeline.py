@@ -38,7 +38,7 @@ class Pipeline:
         run_dir = os.path.join("output", f"run_{run_id}")
         os.makedirs(run_dir, exist_ok=True)
         context["_run_dir"] = run_dir
-        logger.info("📁 Run output directory: %s", run_dir)
+        logger.info("Run output directory: %s", run_dir)
 
         # Pre-run: let every step validate / enrich context before any tokens are spent.
         for step in self.steps:
@@ -46,12 +46,12 @@ class Pipeline:
 
         for idx, step in enumerate(self.steps, 1):
             agent_name = step.agent_name
-            logger.info("▶️  STEP %s/%s: %s", idx, len(self.steps), agent_name)
+            logger.info("Step %s/%s: %s", idx, len(self.steps), agent_name)
 
             try:
                 output = await step.run(AgentInput(task=task, context=context))
-            except Exception as exc:
-                logger.error("❌ STEP %s FAILED: %s - %s", idx, agent_name, exc)
+            except Exception:
+                logger.exception("Step %s failed for agent '%s'", idx, agent_name)
                 if self.config.stop_on_error:
                     raise
                 break

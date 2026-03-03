@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from contextlib import asynccontextmanager
+import logging
 from pathlib import Path
 
 from fastapi import FastAPI, HTTPException
@@ -20,6 +21,34 @@ STATIC_DIR = Path(__file__).resolve().parent / "static"
 FRONTEND_DIST_DIR = Path(__file__).resolve().parents[1] / "frontend" / "dist"
 ARTIFACTS_DIR = Path(__file__).resolve().parents[1] / "output"
 bootstrap_env()
+logger = logging.getLogger(__name__)
+
+
+def _strip_brand_intake_stage(stage_graph: dict[str, list[str]]) -> dict[str, list[str]]:
+    return {
+        stage: [dep for dep in deps if dep != "brand_intake"]
+        for stage, deps in stage_graph.items()
+        if stage != "brand_intake"
+    }
+
+
+async def _migrate_legacy_brand_intake_stage(*, graph_repo: StageGraphRepo, tasks_repo: TasksRepo) -> dict[str, int]:
+    stage_graph = await graph_repo.get_graph()
+    has_legacy_brand_intake = "brand_intake" in stage_graph or any(
+        "brand_intake" in deps for deps in stage_graph.values()
+    )
+    if not has_legacy_brand_intake:
+        return {
+            "migrated_graph": 0,
+            "moved_current_stage_count": 0,
+            "added_social_summary_count": 0,
+            "dropped_brand_summary_count": 0,
+        }
+
+    migrated_graph = _strip_brand_intake_stage(stage_graph)
+    await graph_repo.set_graph(migrated_graph)
+    migration_counts = await tasks_repo.migrate_drop_brand_intake()
+    return {"migrated_graph": 1, **migration_counts}
 
 
 @asynccontextmanager
@@ -33,6 +62,9 @@ async def lifespan(app: FastAPI):
     feedback_repo = FeedbackRepo(store.db)
     events_repo = TaskEventsRepo(store.db)
     await graph_repo.ensure_default_graph()
+    migration_counts = await _migrate_legacy_brand_intake_stage(graph_repo=graph_repo, tasks_repo=tasks_repo)
+    if migration_counts.get("migrated_graph"):
+        logger.info("Applied brand_intake migration: %s", migration_counts)
 
     app.state.store = store
     app.state.plane_engine = PlaneEngine(

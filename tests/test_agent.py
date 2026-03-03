@@ -4,7 +4,7 @@ import pytest
 
 from video_gen.core.agent import BaseAgent
 from video_gen.core.errors import OutputParseError
-from video_gen.core.models import AgentInput, LLMRequest, LLMResponse
+from video_gen.core.models import AgentInput, LLMRequest, LLMResponse, LLMTool
 
 
 class FakeLLMClient:
@@ -57,6 +57,20 @@ async def test_prepare_llm_request_includes_expected_fields() -> None:
     assert req.api_key == "test-key"
     assert req.messages[0].content == "System"
     assert req.messages[1].content == "run"
+    assert req.enabled_tools == []
+
+
+class SearchAgent(EchoAgent):
+    @property
+    def enabled_tools(self) -> list[LLMTool]:
+        return [LLMTool.SEARCH]
+
+
+@pytest.mark.asyncio
+async def test_prepare_llm_request_includes_enabled_tools() -> None:
+    agent = SearchAgent(llm_client=FakeLLMClient([LLMResponse(content="ok")]))
+    req = agent.prepare_llm_request(AgentInput(task="run"))
+    assert req.enabled_tools == [LLMTool.SEARCH]
 
 
 @pytest.mark.asyncio

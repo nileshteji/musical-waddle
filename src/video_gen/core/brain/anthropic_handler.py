@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from typing import Any
 
 from video_gen.core.models import LLMRequest, LLMResponse, LLMTool
@@ -17,6 +18,8 @@ JSON_OBJECT_INSTRUCTION = (
 
 DEFAULT_WEB_SEARCH_TYPE = "web_search_20250305"
 DEFAULT_WEB_FETCH_TYPE = "web_fetch_20250910"
+
+logger = logging.getLogger(__name__)
 
 
 class AnthropicBrainHandler:
@@ -68,6 +71,13 @@ class AnthropicBrainHandler:
             base_url=base_url,
             timeout=timeout,
         )
+        tools_payload = self.handle_tools(request)
+        logger.info(
+            "Anthropic inference start: model=%s messages=%s search_enabled=%s",
+            request.model,
+            len(request.messages),
+            bool(tools_payload),
+        )
 
         system_parts = [message.content for message in request.messages if message.role.value == "system"]
         if request.response_format and request.response_format.get("type") == "json_object":
@@ -91,11 +101,14 @@ class AnthropicBrainHandler:
         if system_parts:
             payload["system"] = "\n\n".join(part for part in system_parts if part)
 
-        tools_payload = self.handle_tools(request)
         if tools_payload:
             payload["tools"] = tools_payload
 
-        response = await client.messages.create(**payload)
+        try:
+            response = await client.messages.create(**payload)
+        except Exception:
+            logger.exception("Anthropic messages request failed: model=%s", request.model)
+            raise
 
         content_parts: list[str] = []
         for block in response.content or []:
@@ -114,4 +127,11 @@ class AnthropicBrainHandler:
                 "total_tokens": input_tokens + output_tokens,
             }
 
-        return LLMResponse(content="".join(content_parts), usage=usage)
+        content = "".join(content_parts)
+        logger.info(
+            "Anthropic inference completed: model=%s content_chars=%s total_tokens=%s",
+            request.model,
+            len(content),
+            (usage or {}).get("total_tokens"),
+        )
+        return LLMResponse(content=content, usage=usage)

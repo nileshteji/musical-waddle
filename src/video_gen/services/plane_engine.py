@@ -4,15 +4,19 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from datetime import datetime, timezone
+import logging
 from typing import Any
 
 from video_gen.core.agent import BaseAgent
 from video_gen.core.models import AgentInput
+from video_gen.intake import build_social_research_questions, missing_required_brand_intake_fields
 from video_gen.services.agent_registry import AgentFactory, default_agent_factories
 from video_gen.services.artifacts import extract_artifact_refs
 from video_gen.services.context_hydrator import build_stage_context
 from video_gen.services.errors import NotFoundError, ValidationError
 from video_gen.services.stage_graph import topological_stage_order
+
+logger = logging.getLogger(__name__)
 
 
 class PlaneEngine:
@@ -177,13 +181,26 @@ class PlaneEngine:
         task_prompt = str(payload.get("task_prompt") or "")
         if not task_prompt.strip():
             raise ValidationError(code="TASK_PROMPT_REQUIRED", message="task_prompt is required")
+        answers = payload.get("brand_questionnaire_answers")
+        if not isinstance(answers, dict):
+            raise ValidationError(
+                code="INVALID_BRAND_QUESTIONNAIRE",
+                message="brand_questionnaire_answers must be an object",
+            )
+        missing_fields = missing_required_brand_intake_fields(answers)
+        if missing_fields:
+            raise ValidationError(
+                code="BRAND_QUESTIONNAIRE_REQUIRED_FIELDS",
+                message="Missing required brand questionnaire fields",
+                details={"missing_fields": missing_fields},
+            )
 
         task = await self.tasks_repo.create(
             task_id=task_id,
             title=title,
             task_prompt=task_prompt,
             initial_context=dict(payload.get("initial_context") or {}),
-            brand_questionnaire_answers=dict(payload.get("brand_questionnaire_answers") or {}),
+            brand_questionnaire_answers=dict(answers),
             stage_order=stage_order,
         )
         await self.events_repo.add(
@@ -380,6 +397,13 @@ class PlaneEngine:
                 "task": self._normalize_doc(task_after),
             }
         except Exception as exc:
+            logger.exception(
+                "Stage run failed for task '%s' stage '%s' attempt '%s' (actor=%s)",
+                task_id,
+                stage,
+                attempt_id,
+                actor,
+            )
             await self.attempts_repo.mark_failed(attempt_id=attempt_id, error=str(exc))
             await self.tasks_repo.patch_stage_summary(
                 task_id=task_id,
@@ -856,6 +880,9 @@ class PlaneEngine:
                 "current_stage": current_stage,
                 "current_step": self._next_recommended_step(task=task, stage_order=stage_order),
                 "blockers": blockers,
+                "social_research_questions": build_social_research_questions(
+                    dict(task.get("brand_questionnaire_answers") or {})
+                ),
             },
             "activity": timeline_normalized[::-1],
             "outputs_by_stage": self._normalize_doc(outputs_by_stage),
