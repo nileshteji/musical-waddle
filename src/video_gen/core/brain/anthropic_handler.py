@@ -5,7 +5,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from video_gen.core.models import ImageGenerationRequest, ImageGenerationResponse, LLMRequest, LLMResponse, LLMTool
+from video_gen.core.models import (
+    ImageGenerationRequest,
+    ImageGenerationResponse,
+    LLMRequest,
+    LLMResponse,
+    LLMTool,
+    VideoGenerationRequest,
+    VideoGenerationResponse,
+)
 
 try:
     from anthropic import AsyncAnthropic
@@ -58,6 +66,9 @@ class AnthropicBrainHandler:
             {"type": search_type, **shared_options},
             {"type": fetch_type, **shared_options},
         ]
+
+    def supports_video(self, request: VideoGenerationRequest) -> bool:  # noqa: ARG002
+        return False
 
     async def infer(self, request: LLMRequest) -> LLMResponse:
         if AsyncAnthropic is None:
@@ -138,3 +149,11 @@ class AnthropicBrainHandler:
 
     async def generate_image(self, request: ImageGenerationRequest) -> ImageGenerationResponse:  # noqa: ARG002
         raise NotImplementedError("Anthropic brain handler does not support image generation.")
+
+    async def generate_video(self, request: VideoGenerationRequest) -> VideoGenerationResponse:
+        return VideoGenerationResponse(
+            provider=request.provider,
+            model=request.model,
+            status="not_supported",
+            message="No video generated for this provider/model.",
+        )

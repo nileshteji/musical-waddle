@@ -6,9 +6,9 @@ Key entrypoints:
 
 - `cli.py`: command-line entrypoint.
 - `intake.py`: shared brand intake validation and question generation helpers.
-- `core/agent.py`: inference-only `BaseAgent`.
+- `core/agent.py`: category-specific agent bases.
 - `core/brain/`: pluggable LLM brain handlers.
-- `frameforge/`: pluggable video inference handlers.
+- `core/brain/`: includes video generation handlers (Veo/Seedance).
 
 Key directories:
 

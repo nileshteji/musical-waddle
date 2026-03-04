@@ -5,8 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
-from video_gen.core.agent import BaseAgent
-from video_gen.core.env import get_env
+from video_gen.core.agent import BaseTextAgent
 from video_gen.core.models import AgentInput, LLMResponse
 
 
@@ -26,7 +25,7 @@ class ScriptWriterResult(BaseModel):
     estimated_duration_sec: int
 
 
-class ScriptWriterAgent(BaseAgent[ScriptWriterResult]):
+class ScriptWriterAgent(BaseTextAgent[ScriptWriterResult]):
     AGENT_NAME = "script_writer"
     PROVIDER = "openai"
     MODEL = "gpt-4o-mini"
@@ -43,10 +42,6 @@ class ScriptWriterAgent(BaseAgent[ScriptWriterResult]):
     @property
     def model(self) -> str:
         return self.MODEL
-
-    @property
-    def api_key(self) -> str:
-        return get_env("OPENAI_API_KEY")
 
     @property
     def max_tokens(self) -> int:

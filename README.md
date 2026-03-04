@@ -2,15 +2,13 @@
 
 `video-gen` is a Python 3.11+ short-video planning pipeline with a clean inference architecture:
 
-- Agent runtime: inference-only `BaseAgent`.
-- Brain runtime: handler-based LLM routing with handler-owned SDK calls (`core/brain`).
-- Video runtime: `FrameForge` handler manager for Veo/Seedance.
+- Agent runtime: category bases (`BaseTextAgent`, `BaseImageAgent`, `BaseVideoAgent`).
+- Brain runtime: handler-based routing for text, image, and video SDK calls (`core/brain`).
 
 ## Architecture
 
-- `src/video_gen/core/agent.py`: minimal base agent (`prepare_llm_request()` + `run()` orchestration).
-- `src/video_gen/core/brain/`: brain handlers + router for LLM inference (`google`, `openai`, `anthropic`).
-- `src/video_gen/frameforge/`: video inference handler system.
+- `src/video_gen/core/agent.py`: category base agents.
+- `src/video_gen/core/brain/`: handlers + router for text/image/video inference.
 - `src/video_gen/agents/`: concrete agents with hardcoded model/provider/system prompt.
 - `src/video_gen/pipelines/short_video.py`: default 6-step pipeline.
 
@@ -46,8 +44,8 @@ Optional for video backends:
 
 Notes:
 
-- Text and video SDK calls are executed directly inside handlers (no provider registry layer).
-- `VeoFrameForgeHandler` calls Google GenAI SDK directly for submit/poll/download.
+- Text, image, and video SDK calls are executed directly inside brain handlers.
+- `VeoVideoBrainHandler` calls Google GenAI SDK directly for submit/poll/download.
 
 ## Run pipeline only
 
@@ -55,7 +53,7 @@ Notes:
 video-gen --topic "Make a 60s video about AI agents" --duration-sec 60
 ```
 
-## Run with Veo through FrameForge
+## Run with Veo Video Backend
 
 ```bash
 video-gen \
@@ -65,7 +63,7 @@ video-gen \
   --veo-api-key "your-veo-key"
 ```
 
-## Run with Seedance through FrameForge
+## Run with Seedance Video Backend
 
 ```bash
 video-gen \

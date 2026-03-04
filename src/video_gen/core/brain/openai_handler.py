@@ -12,6 +12,8 @@ from video_gen.core.models import (
     LLMRequest,
     LLMResponse,
     LLMTool,
+    VideoGenerationRequest,
+    VideoGenerationResponse,
 )
 
 try:
@@ -69,6 +71,9 @@ class OpenAIBrainHandler:
 
         return [tool]
 
+    def supports_video(self, request: VideoGenerationRequest) -> bool:  # noqa: ARG002
+        return False
+
     async def infer(self, request: LLMRequest) -> LLMResponse:
         client = self._build_client(api_key=request.api_key, provider_extra=request.provider_extra)
 
@@ -118,6 +123,14 @@ class OpenAIBrainHandler:
             image_bytes=base64.b64decode(image_b64),
             revised_prompt=revised_prompt,
             usage=usage,
+        )
+
+    async def generate_video(self, request: VideoGenerationRequest) -> VideoGenerationResponse:
+        return VideoGenerationResponse(
+            provider=request.provider,
+            model=request.model,
+            status="not_supported",
+            message="No video generated for this provider/model.",
         )
 
     @staticmethod

@@ -7,13 +7,12 @@ Guidance for coding agents working in this repository.
 - Package: `video-gen`
 - Language/runtime: Python 3.11+
 - CLI entrypoint: `video_gen.cli:main` (`video-gen`)
-- Runtime style: inference-only agents + handler-based brain/video infrastructure
+- Runtime style: category-based agents + handler-based unified inference infrastructure
 
 Key directories:
 
-- `src/video_gen/core/`: `BaseAgent`, LLM request/response models, brain handlers/router
+- `src/video_gen/core/`: base agent categories, inference models, brain handlers/router
 - `src/video_gen/agents/`: concrete agents (prompt + parse in one class)
-- `src/video_gen/frameforge/`: video inference handlers (`veo`, `seedance`)
 - `src/video_gen/pipelines/`: pipeline factory wiring
 - `src/video_gen/providers/`: provider adapters and registry
 - `src/video_gen/tools/`: payload/tool helper clients
@@ -36,9 +35,9 @@ pytest tests/test_agent.py
 
 ## Current architecture rules
 
-1. `BaseAgent` is orchestration-only.
-- Keep it limited to `build_messages`, `prepare_llm_request`, `run`.
-- Do not add provider-specific logic or business-specific prompt text.
+1. Keep base classes category-specific and lightweight.
+- `BaseTextAgent`, `BaseImageAgent`, and `BaseVideoAgent` define shared category behavior.
+- Do not add provider-specific logic or business-specific prompt text into base classes.
 
 2. Agents are self-contained classes.
 - Each concrete agent hardcodes its `agent_name`, `provider`, `model`, and `SYSTEM_PROMPT`.
@@ -48,9 +47,9 @@ pytest tests/test_agent.py
 - Add new LLM backends by implementing a new brain handler and registering it.
 - Do not add provider branching in `BaseAgent`.
 
-4. Video inference uses `FrameForge` handler pattern.
-- Add new video providers by implementing a `VideoInferHandler` and registering it.
-- Keep CLI calling `FrameForgeManager` instead of direct provider-specific branches.
+4. Video inference uses brain handler pattern.
+- Add new video providers by implementing video-capable brain handlers and registering them.
+- Keep CLI and agents calling `LLMClient` instead of direct provider-specific branches.
 
 5. Dead code policy.
 - Remove obsolete modules when architecture changes.

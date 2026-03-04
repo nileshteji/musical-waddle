@@ -6,9 +6,9 @@ from typing import Any
 
 import pytest
 
-from video_gen.frameforge.handlers.veo import VeoFrameForgeHandler
-from video_gen.frameforge.models import VideoInferRequest, VideoInferResult
-import video_gen.frameforge.handlers.veo as veo_module
+import video_gen.core.brain.veo_video_handler as veo_module
+from video_gen.core.brain.veo_video_handler import VeoVideoBrainHandler
+from video_gen.core.models import VideoGenerationRequest, VideoGenerationResponse
 
 
 @pytest.mark.asyncio
@@ -23,7 +23,7 @@ async def test_veo_submit_uses_direct_sdk_client(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(veo_module, "genai", SimpleNamespace(Client=_FakeClient))
     monkeypatch.setattr(veo_module, "types", SimpleNamespace())
 
-    handler = VeoFrameForgeHandler()
+    handler = VeoVideoBrainHandler()
 
     async def _fake_generate_multi_clip(
         client: Any,
@@ -52,7 +52,7 @@ async def test_veo_submit_uses_direct_sdk_client(monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(handler, "_generate_multi_clip", _fake_generate_multi_clip)
 
-    request = VideoInferRequest(
+    request = VideoGenerationRequest(
         provider="veo",
         api_key="veo-key",
         model="veo-custom",
@@ -147,7 +147,7 @@ async def test_veo_generate_video_polls_downloads_and_saves(tmp_path: Path, monk
         files=_FakeFiles(),
     )
 
-    handler = VeoFrameForgeHandler()
+    handler = VeoVideoBrainHandler()
     result = await handler._generate_video(
         client=client,
         model="veo-2.0-generate-001",
@@ -179,15 +179,15 @@ async def test_veo_finalize_concatenates_multiple_clips(monkeypatch: pytest.Monk
         return str(tmp_path / "final.mp4")
 
     monkeypatch.setattr(veo_module, "concatenate_clips", _fake_concatenate_clips)
-    handler = VeoFrameForgeHandler()
+    handler = VeoVideoBrainHandler()
 
-    result = VideoInferResult(
+    result = VideoGenerationResponse(
         provider="veo",
         status="completed",
         clips=[str(tmp_path / "a.mp4"), str(tmp_path / "b.mp4")],
         metadata={"video_count": 2},
     )
-    request = VideoInferRequest(
+    request = VideoGenerationRequest(
         provider="veo",
         api_key="k",
         prompt_bundle={},
@@ -198,4 +198,4 @@ async def test_veo_finalize_concatenates_multiple_clips(monkeypatch: pytest.Monk
 
     assert captured["clips"] == [str(tmp_path / "a.mp4"), str(tmp_path / "b.mp4")]
     assert captured["output_path"] == str(tmp_path / "final_video.mp4")
-    assert finalized.final_video == str(tmp_path / "final.mp4")
+    assert finalized.output_path == str(tmp_path / "final.mp4")

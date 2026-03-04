@@ -1,7 +1,7 @@
 """Concrete agent implementations."""
 
 from .creative import CreativeAgent, CreativeResult, CreativeVariant
-from .frameforge_agent import BaseFrameForgeAgent, SeedanceFrameForgeAgent, VeoFrameForgeAgent
+from .frameforge_agent import SeedanceFrameForgeAgent, VeoFrameForgeAgent
 from .image_generator import ImageGenerationResult, ImageGeneratorAgent, ImagePrompt
 from .script_writer import ScriptSection, ScriptWriterAgent, ScriptWriterResult
 from .social_researcher import PlatformInsight, SocialResearchResult, SocialResearcherAgent
@@ -10,7 +10,6 @@ from .tts_agent import TTSAgent, TTSResult, TTSSegment
 from .video_assembler import TimelineClip, VideoAssemblerAgent, VideoAssemblyResult
 
 __all__ = [
-    "BaseFrameForgeAgent",
     "CreativeAgent",
     "CreativeResult",
     "CreativeVariant",

@@ -7,9 +7,8 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
-from video_gen.core.agent import BaseAgent
-from video_gen.core.env import get_env
-from video_gen.core.models import AgentInput, LLMResponse
+from video_gen.core.agent import BaseVideoAgent
+from video_gen.core.models import AgentInput, AgentOutput, LLMResponse
 
 
 class TimelineClip(BaseModel):
@@ -29,7 +28,7 @@ class VideoAssemblyResult(BaseModel):
     render_settings: dict[str, Any] = Field(default_factory=dict)
 
 
-class VideoAssemblerAgent(BaseAgent[VideoAssemblyResult]):
+class VideoAssemblerAgent(BaseVideoAgent[VideoAssemblyResult]):
     AGENT_NAME = "video_assembler"
     PROVIDER = "openai"
     MODEL = "gpt-4o-mini"
@@ -46,10 +45,6 @@ class VideoAssemblerAgent(BaseAgent[VideoAssemblyResult]):
     @property
     def model(self) -> str:
         return self.MODEL
-
-    @property
-    def api_key(self) -> str:
-        return get_env("OPENAI_API_KEY")
 
     @property
     def max_tokens(self) -> int:
@@ -76,3 +71,6 @@ class VideoAssemblerAgent(BaseAgent[VideoAssemblyResult]):
     def parse_output(self, response: LLMResponse, agent_input: AgentInput) -> VideoAssemblyResult:
         parsed = parse_json_object(response.content)
         return VideoAssemblyResult.model_validate(parsed)
+
+    async def run(self, agent_input: AgentInput) -> AgentOutput[VideoAssemblyResult]:
+        return await self.run_llm(agent_input)

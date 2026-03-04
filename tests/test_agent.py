@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from video_gen.core.agent import BaseAgent
+from video_gen.core.agent import BaseTextAgent
 from video_gen.core.errors import OutputParseError
 from video_gen.core.models import AgentInput, LLMRequest, LLMResponse, LLMTool
 
@@ -20,7 +20,7 @@ class FakeLLMClient:
         return response
 
 
-class EchoAgent(BaseAgent[str]):
+class EchoAgent(BaseTextAgent[str]):
     @property
     def agent_name(self) -> str:
         return "echo"
@@ -32,10 +32,6 @@ class EchoAgent(BaseAgent[str]):
     @property
     def model(self) -> str:
         return "gpt-4o-mini"
-
-    @property
-    def api_key(self) -> str:
-        return "test-key"
 
     def system_prompt(self) -> str:
         return "System"
@@ -54,7 +50,7 @@ async def test_prepare_llm_request_includes_expected_fields() -> None:
 
     assert req.provider == "openai"
     assert req.model == "gpt-4o-mini"
-    assert req.api_key == "test-key"
+    assert req.api_key is None
     assert req.messages[0].content == "System"
     assert req.messages[1].content == "run"
     assert req.enabled_tools == []

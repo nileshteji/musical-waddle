@@ -11,9 +11,7 @@ from typing import Any
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
-from video_gen.core.agent import BaseAgent
-from video_gen.core.env import get_env
-from video_gen.core.llm import LLMClient
+from video_gen.core.agent import BaseImageAgent
 from video_gen.core.models import AgentInput, AgentOutput, ImageGenerationRequest, LLMResponse
 from video_gen.core.path_safety import sanitize_run_dir
 
@@ -37,7 +35,7 @@ class ImageGenerationResult(BaseModel):
     artifact_paths: list[str] = Field(default_factory=list)
 
 
-class ImageGeneratorAgent(BaseAgent[ImageGenerationResult]):
+class ImageGeneratorAgent(BaseImageAgent[ImageGenerationResult]):
     AGENT_NAME = "image_generator"
     PROVIDER = "openai"
     MODEL = "gpt-4o-mini"
@@ -55,10 +53,6 @@ class ImageGeneratorAgent(BaseAgent[ImageGenerationResult]):
     @property
     def model(self) -> str:
         return self.MODEL
-
-    @property
-    def api_key(self) -> str:
-        return get_env("OPENAI_API_KEY")
 
     @property
     def max_tokens(self) -> int:
@@ -201,7 +195,6 @@ class ImageGeneratorAgent(BaseAgent[ImageGenerationResult]):
                     request=ImageGenerationRequest(
                         provider=self.provider,
                         model=image_model,
-                        api_key=self.api_key,
                         prompt=scene.prompt,
                         size=size,
                         quality=image_quality,

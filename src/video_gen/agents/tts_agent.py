@@ -5,8 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
-from video_gen.core.agent import BaseAgent
-from video_gen.core.env import get_env
+from video_gen.core.agent import BaseTextAgent
 from video_gen.core.models import AgentInput, LLMResponse
 
 
@@ -24,7 +23,7 @@ class TTSResult(BaseModel):
     estimated_total_duration_sec: float | None = None
 
 
-class TTSAgent(BaseAgent[TTSResult]):
+class TTSAgent(BaseTextAgent[TTSResult]):
     AGENT_NAME = "tts_agent"
     PROVIDER = "openai"
     MODEL = "gpt-4o-mini"
@@ -41,10 +40,6 @@ class TTSAgent(BaseAgent[TTSResult]):
     @property
     def model(self) -> str:
         return self.MODEL
-
-    @property
-    def api_key(self) -> str:
-        return get_env("OPENAI_API_KEY")
 
     def system_prompt(self) -> str:
         return self.SYSTEM_PROMPT

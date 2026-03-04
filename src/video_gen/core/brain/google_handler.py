@@ -5,7 +5,15 @@ from __future__ import annotations
 import logging
 from typing import Any
 
-from video_gen.core.models import ImageGenerationRequest, ImageGenerationResponse, LLMRequest, LLMResponse, LLMTool
+from video_gen.core.models import (
+    ImageGenerationRequest,
+    ImageGenerationResponse,
+    LLMRequest,
+    LLMResponse,
+    LLMTool,
+    VideoGenerationRequest,
+    VideoGenerationResponse,
+)
 
 try:
     from google import genai
@@ -39,6 +47,9 @@ class GoogleBrainHandler:
                 tools_payload.append(types.Tool(google_search=google_search_cls()))
 
         return tools_payload or None
+
+    def supports_video(self, request: VideoGenerationRequest) -> bool:  # noqa: ARG002
+        return False
 
     async def infer(self, request: LLMRequest) -> LLMResponse:
         if genai is None or types is None:
@@ -111,3 +122,11 @@ class GoogleBrainHandler:
 
     async def generate_image(self, request: ImageGenerationRequest) -> ImageGenerationResponse:  # noqa: ARG002
         raise NotImplementedError("Google brain handler does not support image generation.")
+
+    async def generate_video(self, request: VideoGenerationRequest) -> VideoGenerationResponse:
+        return VideoGenerationResponse(
+            provider=request.provider,
+            model=request.model,
+            status="not_supported",
+            message="No video generated for this provider/model.",
+        )

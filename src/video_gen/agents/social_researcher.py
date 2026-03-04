@@ -5,8 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
-from video_gen.core.agent import BaseAgent
-from video_gen.core.env import get_env
+from video_gen.core.agent import BaseTextAgent
 from video_gen.core.models import AgentInput, LLMResponse, LLMTool
 from video_gen.intake import build_social_research_questions
 
@@ -26,7 +25,7 @@ class SocialResearchResult(BaseModel):
     risks: list[str] = Field(default_factory=list)
 
 
-class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
+class SocialResearcherAgent(BaseTextAgent[SocialResearchResult]):
     AGENT_NAME = "social_researcher"
     PROVIDER = "openai"
     MODEL = "gpt-4o-mini"
@@ -43,10 +42,6 @@ class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
     @property
     def model(self) -> str:
         return self.MODEL
-
-    @property
-    def api_key(self) -> str:
-        return get_env("OPENAI_API_KEY")
 
     @property
     def enabled_tools(self) -> list[LLMTool]:

@@ -17,3 +17,4 @@ Key files:
 - `image_generator.py`: Scene-level image prompt generation.
 - `tts_agent.py`: Narration segmentation and voice planning.
 - `video_assembler.py`: Timeline and render-plan assembly.
+- `frameforge_agent.py`: Veo/Seedance video generation execution agents.

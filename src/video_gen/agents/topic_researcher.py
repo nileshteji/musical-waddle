@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from pydantic import BaseModel, Field
 
-from video_gen.core.agent import BaseAgent
-from video_gen.core.env import get_env
+from video_gen.core.agent import BaseTextAgent
 from video_gen.core.models import AgentInput, LLMResponse, LLMTool
 
 
@@ -26,7 +26,7 @@ class TopicResearchResult(BaseModel):
     suggested_angle: str | None = None
 
 
-class TopicResearcherAgent(BaseAgent[TopicResearchResult]):
+class TopicResearcherAgent(BaseTextAgent[TopicResearchResult]):
     AGENT_NAME = "topic_researcher"
     PROVIDER = "openai"
     MODEL = "gpt-4o-mini"
@@ -43,10 +43,6 @@ class TopicResearcherAgent(BaseAgent[TopicResearchResult]):
     @property
     def model(self) -> str:
         return self.MODEL
-
-    @property
-    def api_key(self) -> str:
-        return get_env("OPENAI_API_KEY")
 
     @property
     def enabled_tools(self) -> list[LLMTool]:

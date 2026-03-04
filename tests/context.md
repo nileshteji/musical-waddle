@@ -13,7 +13,7 @@ Key files:
 - `test_cli.py`: CLI argument parsing and model override tests.
 - `test_llm_client.py`: Brain manager routing/retry behavior and default handler registry wiring.
 - `test_text_providers.py`: Handler SDK path tests and `LLMTool.SEARCH` tool mapping tests.
-- `test_veo_handler.py`: Veo FrameForge direct SDK submit/poll/finalize behavior.
+- `test_veo_handler.py`: Veo video brain handler submit/poll/finalize behavior.
 - `test_seedance.py`: Seedance payload construction and job id extraction.
 
 Run a single test:

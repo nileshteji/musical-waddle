@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from video_gen.core.agent import BaseAgent
+from video_gen.core.agent import BaseTextAgent
 from video_gen.core.models import AgentInput, LLMRequest, LLMResponse
 from video_gen.core.pipeline import Pipeline
 
@@ -12,7 +12,7 @@ class FakeLLMClient:
         return LLMResponse(content=f"{request.model}-done")
 
 
-class SimpleAgent(BaseAgent[str]):
+class SimpleAgent(BaseTextAgent[str]):
     def __init__(self, name: str, model: str):
         self._name = name
         self._model = model
@@ -29,10 +29,6 @@ class SimpleAgent(BaseAgent[str]):
     @property
     def model(self) -> str:
         return self._model
-
-    @property
-    def api_key(self) -> str:
-        return "test"
 
     def system_prompt(self) -> str:
         return "sys"
