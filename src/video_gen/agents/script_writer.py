@@ -31,11 +31,21 @@ class ScriptWriterAgent(BaseAgent[ScriptWriterResult]):
     def build_prompt(self, agent_input: AgentInput) -> list[Message]:
         target_duration = int(agent_input.context.get("target_duration_sec", 60) or 60)
         scene_count = int(agent_input.context.get("target_scene_count") or 0) or max(4, int(round(target_duration / 8)))
+
+        creator_prefs = ""
+        raw_memory = agent_input.context.get("creator_memory", "")
+        if raw_memory:
+            creator_prefs = (
+                "\nCREATOR PREFERENCES (from past sessions — adapt tone, style, and pacing accordingly):\n"
+                f"{raw_memory}\n"
+            )
+
         instruction = (
             "Write a video script that will be used to generate AI video clips.\n"
             "Each section becomes a separate 5-8 second video clip.\n\n"
             f"TARGET DURATION: {target_duration} seconds\n"
             f"REQUIRED SECTIONS: {scene_count} (each ~8 seconds)\n\n"
+            f"{creator_prefs}"
             "Rules:\n"
             f"1. Create exactly {scene_count} sections that form a complete, informative narrative.\n"
             "2. Each section must include narration and a detailed visual_intent.\n"

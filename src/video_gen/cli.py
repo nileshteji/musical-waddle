@@ -264,6 +264,27 @@ def _inject_provider_config(pipeline: Any, api_key: str, provider: str) -> None:
         step.config.provider_options["provider"] = provider
 
 
+def _init_creator_memory(args: argparse.Namespace) -> Any:
+    """Create a ``CreatorMemory`` instance when a user-id is provided.
+
+    Returns ``None`` if memory is not requested or initialisation fails.
+    """
+    user_id = getattr(args, "user_id", "").strip()
+    if not user_id:
+        return None
+    try:
+        from video_gen.memory import CreatorMemory
+
+        mem0_api_key = getattr(args, "mem0_api_key", "").strip() or os.getenv("MEM0_API_KEY", "")
+        mem = CreatorMemory(api_key=mem0_api_key or None)
+        if mem.available:
+            return mem
+        return None
+    except Exception as exc:
+        logging.getLogger(__name__).warning("Could not initialise creator memory: %s", exc)
+        return None
+
+
 def _validate_models_for_provider(pipeline: Any, provider: str) -> None:
     if provider != "google":
         return
@@ -299,14 +320,28 @@ async def _run(args: argparse.Namespace) -> int:
     _validate_models_for_provider(pipeline, args.provider)
     _inject_provider_config(pipeline, api_key, args.provider)
 
-    result = await pipeline.run(
-        task=args.topic,
-        initial_context={
-            "target_duration_sec": args.duration_sec,
-            "target_scene_count": len(veo_clip_plan) if veo_clip_plan else None,
-            "veo_clip_plan": veo_clip_plan,
-        },
-    )
+    creator_memory = _init_creator_memory(args)
+    creator_memory_text = ""
+    user_id = getattr(args, "user_id", "").strip()
+    if creator_memory and user_id:
+        creator_memory_text = creator_memory.search(args.topic, user_id=user_id)
+
+    initial_context: dict[str, Any] = {
+        "target_duration_sec": args.duration_sec,
+        "target_scene_count": len(veo_clip_plan) if veo_clip_plan else None,
+        "veo_clip_plan": veo_clip_plan,
+    }
+    if creator_memory_text:
+        initial_context["creator_memory"] = creator_memory_text
+
+    result = await pipeline.run(task=args.topic, initial_context=initial_context)
+
+    if creator_memory and user_id:
+        creator_memory.save_interaction(
+            user_id=user_id,
+            topic=args.topic,
+            final_context=result.final_context,
+        )
 
     seedance_data: dict[str, Any] | None = None
     veo_data: dict[str, Any] | None = None
@@ -544,6 +579,17 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=600.0,
         help="Maximum seconds to wait for video generation.",
+    )
+
+    parser.add_argument(
+        "--user-id",
+        default=os.getenv("CREATOR_ID", ""),
+        help="Creator ID for cross-run memory personalization (or CREATOR_ID env).",
+    )
+    parser.add_argument(
+        "--mem0-api-key",
+        default="",
+        help="Mem0 Platform API key for creator memory (or MEM0_API_KEY env).",
     )
 
     parser.add_argument(
