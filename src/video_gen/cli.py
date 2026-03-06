@@ -258,22 +258,29 @@ def _resolve_agent_model_overrides(args: argparse.Namespace) -> dict[str, str]:
     return overrides
 
 
+def _get_pipeline_agents(pipeline: Any) -> list[Any]:
+    """Get all agent objects from a pipeline, supporting both DAG and legacy layouts."""
+    if hasattr(pipeline, "_dag_steps"):
+        return [step.agent for step in pipeline._dag_steps]
+    return list(getattr(pipeline, "steps", []))
+
+
 def _inject_provider_config(pipeline: Any, api_key: str, provider: str) -> None:
-    for step in pipeline.steps:
-        step.config.provider_options["api_key"] = api_key
-        step.config.provider_options["provider"] = provider
+    for agent in _get_pipeline_agents(pipeline):
+        agent.config.provider_options["api_key"] = api_key
+        agent.config.provider_options["provider"] = provider
 
 
 def _validate_models_for_provider(pipeline: Any, provider: str) -> None:
     if provider != "google":
         return
     invalid = []
-    for step in pipeline.steps:
-        model = (step.config.model or "").strip()
+    for agent in _get_pipeline_agents(pipeline):
+        model = (agent.config.model or "").strip()
         if not model:
             continue
         if not model.lower().startswith("gemini-"):
-            invalid.append((step.config.name, model))
+            invalid.append((agent.config.name, model))
     if invalid:
         details = ", ".join([f"{name}={model}" for name, model in invalid])
         raise ValueError(
@@ -391,10 +398,68 @@ async def _run(args: argparse.Namespace) -> int:
             "video_count": len(clip_paths),
         }
 
+    kling_data: dict[str, Any] | None = None
+
+    if args.video_provider == "kling":
+        kling_api_key = args.kling_api_key or os.getenv("KLING_API_KEY", "")
+        if not kling_api_key.strip():
+            raise ValueError("Missing Kling API key. Set KLING_API_KEY or pass --kling-api-key.")
+
+        provider_config = ProviderConfig(
+            api_key=kling_api_key,
+            model=args.kling_model,
+            base_url=args.kling_base_url,
+            extra_options={
+                "poll_interval": args.kling_poll_interval,
+                "max_poll_time": args.kling_max_poll_time,
+            },
+        )
+        kling_provider = ProviderRegistry.create("kling", provider_config)
+
+        clip_specs = (result.final_context.get("clip_generator") or {}).get("result", {}).get("clips", [])
+        if not clip_specs:
+            raise ValueError("No clip specs from clip_generator. Check pipeline outputs.")
+
+        kling_scenes = []
+        for spec in clip_specs:
+            kling_scenes.append({
+                "prompt": spec.get("motion_prompt", ""),
+                "motion_prompt": spec.get("motion_prompt", ""),
+                "start_frame_url": spec.get("start_frame_prompt", ""),
+                "end_frame_url": spec.get("end_frame_prompt", ""),
+                "duration_seconds": int(spec.get("duration_sec", 5)),
+                "aspect_ratio": spec.get("aspect_ratio", "16:9"),
+                "negative_prompt": spec.get("negative_prompt", ""),
+                "mode": "pro" if "pro" in args.kling_model else "std",
+            })
+
+        kling_dir = os.path.join(result.run_dir, "kling") if result.run_dir else "output"
+        os.makedirs(kling_dir, exist_ok=True)
+        with open(os.path.join(kling_dir, "kling_scenes.json"), "w", encoding="utf-8") as handle:
+            json.dump(kling_scenes, handle, indent=2, default=str)
+
+        kling_multi = await kling_provider.generate_multi_clip(
+            scenes=kling_scenes,
+            output_dir=kling_dir,
+        )
+
+        clip_paths: list[str] = []
+        for clip in kling_multi.get("clips", []):
+            videos = clip.get("videos", [])
+            if videos:
+                clip_paths.append(videos[0].get("filepath"))
+
+        kling_data = {
+            "scenes": len(kling_scenes),
+            "clips_generated": len(clip_paths),
+            "clip_paths": clip_paths,
+            "output_dir": kling_dir,
+        }
+
     output = {
         "pipeline_name": result.pipeline_name,
         "steps_executed": [o.agent_name for o in result.outputs],
-        "models_used": {step.config.name: step.config.model for step in pipeline.steps},
+        "models_used": {a.config.name: a.config.model for a in _get_pipeline_agents(pipeline)},
         "final_context_keys": sorted(result.final_context.keys()),
         "video_provider": args.video_provider,
     }
@@ -402,14 +467,16 @@ async def _run(args: argparse.Namespace) -> int:
         output["seedance"] = seedance_data
     if veo_data is not None:
         output["veo"] = veo_data
+    if kling_data is not None:
+        output["kling"] = kling_data
     if result.run_dir:
         logging.getLogger(__name__).info(f"📁 All outputs saved to: {result.run_dir}")
 
     if args.ui:
         output_by_agent = {item.agent_name: item for item in result.outputs}
         tasks: list[dict[str, Any]] = []
-        for step in pipeline.steps:
-            agent_name = step.config.name
+        for agent in _get_pipeline_agents(pipeline):
+            agent_name = agent.config.name
             output_item = output_by_agent.get(agent_name)
             agent_result = None
             if output_item is not None:
@@ -417,7 +484,7 @@ async def _run(args: argparse.Namespace) -> int:
             tasks.append(
                 {
                     "title": _agent_label(agent_name),
-                    "assigned": f"{agent_name} ({step.config.model})",
+                    "assigned": f"{agent_name} ({agent.config.model})",
                     "status": "done" if output_item is not None else "pending",
                     "task_text": args.topic,
                     "output_json": json.dumps(agent_result, indent=2, default=str) if agent_result is not None else "",
@@ -483,7 +550,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     parser.add_argument(
         "--video-provider",
-        choices=["none", "seedance", "veo"],
+        choices=["none", "seedance", "veo", "kling"],
         default="none",
         help="Video generation backend after planning pipeline.",
     )
@@ -544,6 +611,30 @@ def build_parser() -> argparse.ArgumentParser:
         type=float,
         default=600.0,
         help="Maximum seconds to wait for video generation.",
+    )
+
+    parser.add_argument("--kling-api-key", default="", help="Kling API key (or KLING_API_KEY env).")
+    parser.add_argument(
+        "--kling-base-url",
+        default=os.getenv("KLING_BASE_URL", "https://api.klingai.com"),
+        help="Kling API base URL.",
+    )
+    parser.add_argument(
+        "--kling-model",
+        default="kling-v3-pro",
+        help="Kling model for video generation (kling-v3-std, kling-v3-pro).",
+    )
+    parser.add_argument(
+        "--kling-poll-interval",
+        type=float,
+        default=10.0,
+        help="Seconds between polling for Kling task completion.",
+    )
+    parser.add_argument(
+        "--kling-max-poll-time",
+        type=float,
+        default=600.0,
+        help="Maximum seconds to wait for Kling video generation.",
     )
 
     parser.add_argument(

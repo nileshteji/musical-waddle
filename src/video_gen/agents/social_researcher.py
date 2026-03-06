@@ -28,9 +28,18 @@ class SocialResearcherAgent(BaseAgent[SocialResearchResult]):
     """Researches social-platform angles for a video topic."""
 
     def build_prompt(self, agent_input: AgentInput) -> list[Message]:
+        platform_focus = ""
+        bp = agent_input.brand_profile
+        if bp and hasattr(bp, "preferred_platforms") and bp.preferred_platforms:
+            platform_focus = (
+                f"\nFOCUS PLATFORMS: {', '.join(bp.preferred_platforms)}\n"
+                f"TARGET AUDIENCE: {bp.target_audience}\n"
+            )
+
         instruction = (
             "Analyze social platform dynamics for this topic and produce a creator-ready brief.\n\n"
-            "You can use web search for up-to-date signals. Cite sources or URLs in the evidence fields when available.\n\n"
+            "You can use web search for up-to-date signals. Cite sources or URLs in the evidence fields when available.\n"
+            f"{platform_focus}\n"
             f"Topic: {agent_input.task}\n\n"
             f"Context:\n{context_to_json(agent_input.context)}\n\n"
             "Return ONLY valid JSON with this schema:\n"

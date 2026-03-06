@@ -27,8 +27,23 @@ class TTSAgent(BaseAgent[TTSResult]):
     """Prepares narration segments and voice settings for TTS rendering."""
 
     def build_prompt(self, agent_input: AgentInput) -> list[Message]:
+        voice_ctx = ""
+        bp = agent_input.brand_profile
+        if bp and hasattr(bp, "voice"):
+            voice_ctx = (
+                f"\nBRAND VOICE PROFILE:\n"
+                f"- Tone: {bp.voice.tone}\n"
+                f"- Pace: {bp.voice.pace}\n"
+            )
+            if bp.voice.voice_id:
+                voice_ctx += f"- Preferred voice ID: {bp.voice.voice_id}\n"
+            if bp.voice.gender_preference:
+                voice_ctx += f"- Gender preference: {bp.voice.gender_preference}\n"
+
         instruction = (
-            "Prepare text-to-speech narration segments from the provided script/context.\n\n"
+            "Prepare text-to-speech narration segments from the provided script/context.\n"
+            "Match the tone and pacing to each section's emotional direction.\n"
+            f"{voice_ctx}\n"
             f"Task: {agent_input.task}\n\n"
             f"Context:\n{context_to_json(agent_input.context)}\n\n"
             "Return ONLY valid JSON with this schema:\n"
