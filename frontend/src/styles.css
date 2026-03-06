@@ -1005,11 +1005,13 @@ button:disabled {
 
   .quick-switch {
     gap: 0.3rem;
+    flex-wrap: wrap;
   }
 
   .quick-switch select {
     font-size: 0.82rem;
     height: 32px;
+    min-width: 100%;
   }
 
   .quick-switch button {
@@ -1019,6 +1021,11 @@ button:disabled {
 
   .sync-badge-wrap {
     font-size: 0.72rem;
+  }
+
+  .topbar-controls {
+    flex-direction: column;
+    align-items: stretch;
   }
 
   .now-grid,
@@ -1998,11 +2005,13 @@ button:disabled {
 
   .next-agent-controls {
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .next-agent-controls select {
     min-width: 0;
     flex: 1;
+    flex-basis: 100%;
     font-size: 0.82rem;
   }
 
