@@ -4,9 +4,12 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 from enum import Enum
-from typing import Any, Generic, TypeVar
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
 from pydantic import BaseModel, Field
+
+if TYPE_CHECKING:
+    from video_gen.core.brand import BrandProfile
 
 
 class Role(str, Enum):
@@ -43,6 +46,7 @@ class Message(BaseModel):
 class AgentInput(BaseModel):
     task: str
     context: dict[str, Any] = Field(default_factory=dict)
+    brand_profile: Any = None
     messages: list[Message] = Field(default_factory=list)
 
 
