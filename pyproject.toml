@@ -7,14 +7,22 @@ name = "video-gen"
 version = "0.1.0"
 description = "Core multi-agent protocol and pipeline framework for automated video generation"
 readme = "README.md"
+license = {file = "LICENSE"}
 requires-python = ">=3.11"
+classifiers = [
+  "License :: OSI Approved :: MIT License",
+]
 dependencies = [
   "pydantic>=2.0",
   "openai>=1.0.0",
+  "anthropic>=0.49.0",
   "google-genai>=1.0.0",
   "httpx>=0.27",
   "python-dotenv>=1.0",
   "mcp>=1.25",
+  "fastapi>=0.111",
+  "uvicorn>=0.30",
+  "motor>=3.6",
 ]
 
 [project.optional-dependencies]

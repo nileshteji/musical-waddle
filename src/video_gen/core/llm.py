@@ -1,120 +1,65 @@
-"""LLM client using provider registry."""
-import logging
-from typing import Any, Dict, List, Optional
-from .config import AgentConfig
-from .models import LLMResponse, Message, Role, ToolCall
-from .tool import ToolDefinition
-from ..providers import ProviderRegistry, ProviderConfig
+"""LLM client backed by brain handlers."""
 
-logger = logging.getLogger(__name__)
+from __future__ import annotations
+
+from video_gen.core.brain.manager import BrainManager
+from video_gen.core.brain.registry import default_brain_manager
+from video_gen.core.env import get_env
+from video_gen.core.models import (
+    ImageGenerationRequest,
+    ImageGenerationResponse,
+    LLMRequest,
+    LLMResponse,
+    VideoGenerationRequest,
+    VideoGenerationResponse,
+)
 
 
 class LLMClient:
-    """LLM client that routes to providers via registry."""
-    
-    def __init__(self, timeout: float = 60.0, retry_count: int = 2):
-        self.timeout = timeout
-        self.retry_count = retry_count
-    
-    async def complete(
-        self,
-        messages: List[Message],
-        config: AgentConfig,
-        tools: Optional[List[ToolDefinition]] = None,
-        response_format: Optional[Dict[str, Any]] = None
-    ) -> LLMResponse:
-        """Complete using configured provider."""
-        
-        # Get provider from config or default to google
-        provider_name = config.provider_options.get("provider", "google")
-        api_key = config.provider_options.get("api_key")
-        
-        logger.info(f"   🔗 Using provider: {provider_name}")
-        logger.info(f"   🧠 Model: {config.model}")
-        logger.info(f"   🌡️  Temperature: {config.temperature}")
-        logger.info(f"   📏 Max tokens: {config.max_tokens}")
-        logger.info(f"   💬 Messages: {len(messages)}")
-        
-        if not api_key:
-            raise ValueError(f"No API key configured for provider '{provider_name}'")
-        
-        # Create provider config
-        provider_config = ProviderConfig(
-            api_key=api_key,
-            model=config.model,
-            timeout=config.timeout,
-            extra_options=config.provider_options
+    def __init__(self, brain_manager: BrainManager | None = None) -> None:
+        self._brain_manager = brain_manager or default_brain_manager()
+
+    @staticmethod
+    def _resolve_api_key(*, provider: str, supplied_key: str | None) -> str | None:
+        normalized_key = (supplied_key or "").strip()
+        if normalized_key:
+            return normalized_key
+
+        key_env_map = {
+            "openai": "OPENAI_API_KEY",
+            "anthropic": "ANTHROPIC_API_KEY",
+            "google": "GOOGLE_API_KEY",
+            "veo": "VEO_API_KEY",
+            "seedance": "SEEDANCE_API_KEY",
+        }
+        env_key = key_env_map.get(provider)
+        if not env_key:
+            return supplied_key
+        resolved = get_env(env_key)
+        return resolved.strip() or supplied_key
+
+    async def infer(self, request: LLMRequest, retry_count: int = 2) -> LLMResponse:
+        normalized_request = request.model_copy(
+            update={"api_key": self._resolve_api_key(provider=request.provider, supplied_key=request.api_key)}
         )
-        
-        # Get provider
-        provider = ProviderRegistry.create(provider_name, provider_config)
-        
-        # Convert messages to dicts
-        message_dicts = self._messages_to_dicts(messages)
-        
-        # Convert tools if provided
-        tools_list = None
-        if tools:
-            tools_list = [tool.to_openai_schema() for tool in tools]
-            logger.info(f"   🛠️  Tools passed to LLM: {len(tools)}")
-        
-        # Make request with retry
-        attempts = max(1, config.retry_count + 1)
-        last_error = None
-        
-        logger.info(f"   ⏳ Sending request to {provider_name} (max {attempts} attempts)...")
-        
-        for attempt in range(attempts):
-            try:
-                result = await provider.complete(
-                    messages=message_dicts,
-                    tools=tools_list,
-                    temperature=config.temperature,
-                    max_tokens=config.max_tokens,
-                    response_format=response_format
-                )
-                
-                # Convert result to LLMResponse
-                tool_calls = []
-                if result.get("tool_calls"):
-                    for tc in result["tool_calls"]:
-                        tool_calls.append(ToolCall(
-                            id=tc.get("id", ""),
-                            name=tc.get("name", ""),
-                            arguments=tc.get("arguments", {})
-                        ))
-                
-                content_preview = result.get("content", "")[:150]
-                logger.info(f"   📥 Response received (attempt {attempt + 1})")
-                logger.info(f"   📝 Content preview: {content_preview}...")
-                
-                if result.get("usage"):
-                    usage = result["usage"]
-                    logger.info(f"   📊 Tokens - Prompt: {usage.get('prompt_tokens', 'N/A')}, Completion: {usage.get('completion_tokens', 'N/A')}, Total: {usage.get('total_tokens', 'N/A')}")
-                
-                return LLMResponse(
-                    content=result.get("content", ""),
-                    tool_calls=tool_calls,
-                    usage=result.get("usage"),
-                    thinking=result.get("thinking")
-                )
-                
-            except Exception as e:
-                last_error = e
-                logger.warning(f"   ⚠️  Attempt {attempt + 1} failed: {str(e)[:100]}")
-                continue
-        
-        logger.error(f"   ❌ All {attempts} attempts failed")
-        raise RuntimeError(f"LLM completion failed after {attempts} attempts: {last_error}")
-    
-    def _messages_to_dicts(self, messages: List[Message]) -> List[Dict[str, Any]]:
-        """Convert Message objects to dicts."""
-        return [
-            {
-                "role": msg.role.value,
-                "content": msg.content,
-                "tool_calls": msg.tool_calls,
-                "tool_call_id": msg.tool_call_id
-            }
-            for msg in messages
-        ]
+        return await self._brain_manager.infer(request=normalized_request, retry_count=retry_count)
+
+    async def generate_image(
+        self,
+        request: ImageGenerationRequest,
+        retry_count: int = 2,
+    ) -> ImageGenerationResponse:
+        normalized_request = request.model_copy(
+            update={"api_key": self._resolve_api_key(provider=request.provider, supplied_key=request.api_key)}
+        )
+        return await self._brain_manager.generate_image(request=normalized_request, retry_count=retry_count)
+
+    async def generate_video(
+        self,
+        request: VideoGenerationRequest,
+        retry_count: int = 2,
+    ) -> VideoGenerationResponse:
+        normalized_request = request.model_copy(
+            update={"api_key": self._resolve_api_key(provider=request.provider, supplied_key=request.api_key)}
+        )
+        return await self._brain_manager.generate_video(request=normalized_request, retry_count=retry_count)

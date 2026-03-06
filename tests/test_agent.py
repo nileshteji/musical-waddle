@@ -1,112 +1,93 @@
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 
-from video_gen.core.agent import BaseAgent, tool
-from video_gen.core.config import AgentConfig
-from video_gen.core.errors import OutputParseError, ToolCollisionError
-from video_gen.core.models import AgentInput, LLMResponse, Message, ToolCall
-from video_gen.core.tool import ToolDefinition
+from video_gen.core.agent import BaseTextAgent
+from video_gen.core.errors import OutputParseError
+from video_gen.core.models import AgentInput, LLMRequest, LLMResponse, LLMTool
 
 
 class FakeLLMClient:
     def __init__(self, responses: list[LLMResponse]) -> None:
         self._responses = responses
         self.calls = 0
+        self.requests: list[LLMRequest] = []
 
-    async def complete(
-        self,
-        messages: list[Message],
-        config: AgentConfig,
-        tools: list[ToolDefinition] | None = None,
-        response_format: dict[str, Any] | None = None,
-    ) -> LLMResponse:
+    async def infer(self, request: LLMRequest, retry_count: int = 2) -> LLMResponse:
+        self.requests.append(request)
         response = self._responses[self.calls]
         self.calls += 1
         return response
 
 
-class EchoAgent(BaseAgent[str]):
-    def build_prompt(self, agent_input: AgentInput) -> list[Message]:
-        return [Message(role="user", content=agent_input.task)]
+class EchoAgent(BaseTextAgent[str]):
+    @property
+    def agent_name(self) -> str:
+        return "echo"
+
+    @property
+    def provider(self) -> str:
+        return "openai"
+
+    @property
+    def model(self) -> str:
+        return "gpt-4o-mini"
+
+    def system_prompt(self) -> str:
+        return "System"
+
+    def user_prompt(self, agent_input: AgentInput) -> str:
+        return agent_input.task
 
     def parse_output(self, response: LLMResponse, agent_input: AgentInput) -> str:
         return response.content
 
-    @tool(description="echoes text")
-    def echo_tool(self, text: str) -> str:
-        return text
+
+@pytest.mark.asyncio
+async def test_prepare_llm_request_includes_expected_fields() -> None:
+    agent = EchoAgent(llm_client=FakeLLMClient([LLMResponse(content="ok")]))
+    req = agent.prepare_llm_request(AgentInput(task="run"))
+
+    assert req.provider == "openai"
+    assert req.model == "gpt-4o-mini"
+    assert req.api_key is None
+    assert req.messages[0].content == "System"
+    assert req.messages[1].content == "run"
+    assert req.enabled_tools == []
 
 
-class AsyncToolAgent(EchoAgent):
-    @tool(description="async tool")
-    async def async_tool(self, text: str) -> str:
-        return text.upper()
+class SearchAgent(EchoAgent):
+    @property
+    def enabled_tools(self) -> list[LLMTool]:
+        return [LLMTool.SEARCH]
 
 
 @pytest.mark.asyncio
-async def test_tool_calling_loop_executes_local_tool() -> None:
-    llm = FakeLLMClient(
-        responses=[
-            LLMResponse(content="", tool_calls=[ToolCall(id="1", name="echo_tool", arguments={"text": "hello"})]),
-            LLMResponse(content="final", tool_calls=[]),
-        ]
-    )
-    agent = EchoAgent(config=AgentConfig(name="echo", model="openai/gpt-4.1"), llm_client=llm)
+async def test_prepare_llm_request_includes_enabled_tools() -> None:
+    agent = SearchAgent(llm_client=FakeLLMClient([LLMResponse(content="ok")]))
+    req = agent.prepare_llm_request(AgentInput(task="run"))
+    assert req.enabled_tools == [LLMTool.SEARCH]
+
+
+@pytest.mark.asyncio
+async def test_run_calls_infer_once_and_returns_output() -> None:
+    llm = FakeLLMClient([LLMResponse(content="final")])
+    agent = EchoAgent(llm_client=llm)
 
     output = await agent.run(AgentInput(task="run"))
 
     assert output.result == "final"
-    assert len(output.tool_calls_made) == 1
-    assert llm.calls == 2
+    assert llm.calls == 1
 
 
 @pytest.mark.asyncio
-async def test_async_local_tool_supported() -> None:
-    llm = FakeLLMClient(
-        responses=[
-            LLMResponse(content="", tool_calls=[ToolCall(id="1", name="async_tool", arguments={"text": "hello"})]),
-            LLMResponse(content="done", tool_calls=[]),
-        ]
-    )
-    agent = AsyncToolAgent(config=AgentConfig(name="async", model="anthropic/claude-sonnet-4-20250514"), llm_client=llm)
-    output = await agent.run(AgentInput(task="run"))
-    assert output.result == "done"
-
-
-@pytest.mark.asyncio
-async def test_parse_output_error_raises_typed_exception() -> None:
+async def test_parse_error_raises_typed_exception() -> None:
     class BrokenAgent(EchoAgent):
         def parse_output(self, response: LLMResponse, agent_input: AgentInput) -> str:
             raise ValueError("bad parse")
 
-    llm = FakeLLMClient(responses=[LLMResponse(content="x", tool_calls=[])])
-    agent = BrokenAgent(config=AgentConfig(name="broken", model="openai/gpt-4.1"), llm_client=llm)
+    llm = FakeLLMClient([LLMResponse(content="x")])
+    agent = BrokenAgent(llm_client=llm)
 
     with pytest.raises(OutputParseError):
-        await agent.run(AgentInput(task="run"))
-
-
-@pytest.mark.asyncio
-async def test_tool_name_collision_raises() -> None:
-    class CollisionAgent(EchoAgent):
-        def get_tools(self) -> list[ToolDefinition]:
-            base = super().get_tools()
-            base.append(
-                ToolDefinition(
-                    name="echo_tool",
-                    description="duplicate",
-                    parameters={"type": "object", "properties": {}, "additionalProperties": False},
-                    source="local",
-                    handler_name="echo_tool",
-                )
-            )
-            return base
-
-    llm = FakeLLMClient(responses=[LLMResponse(content="x", tool_calls=[])])
-    agent = CollisionAgent(config=AgentConfig(name="collision", model="openai/gpt-4.1"), llm_client=llm)
-
-    with pytest.raises(ToolCollisionError):
         await agent.run(AgentInput(task="run"))

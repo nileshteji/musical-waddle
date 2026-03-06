@@ -5,8 +5,8 @@ from __future__ import annotations
 from pydantic import BaseModel, Field
 
 from video_gen.agents._json_utils import context_to_json, parse_json_object
-from video_gen.core.agent import BaseAgent
-from video_gen.core.models import AgentInput, LLMResponse, Message, Role
+from video_gen.core.agent import BaseTextAgent
+from video_gen.core.models import AgentInput, LLMResponse
 
 
 class ScriptSection(BaseModel):
@@ -25,13 +25,35 @@ class ScriptWriterResult(BaseModel):
     estimated_duration_sec: int
 
 
-class ScriptWriterAgent(BaseAgent[ScriptWriterResult]):
-    """Writes a production-ready video script from research context."""
+class ScriptWriterAgent(BaseTextAgent[ScriptWriterResult]):
+    AGENT_NAME = "script_writer"
+    PROVIDER = "openai"
+    MODEL = "gpt-4o-mini"
+    SYSTEM_PROMPT = "You are an expert short-video script writer optimizing for retention and visual clarity."
 
-    def build_prompt(self, agent_input: AgentInput) -> list[Message]:
+    @property
+    def agent_name(self) -> str:
+        return self.AGENT_NAME
+
+    @property
+    def provider(self) -> str:
+        return self.PROVIDER
+
+    @property
+    def model(self) -> str:
+        return self.MODEL
+
+    @property
+    def max_tokens(self) -> int:
+        return 8192
+
+    def system_prompt(self) -> str:
+        return self.SYSTEM_PROMPT
+
+    def user_prompt(self, agent_input: AgentInput) -> str:
         target_duration = int(agent_input.context.get("target_duration_sec", 60) or 60)
         scene_count = int(agent_input.context.get("target_scene_count") or 0) or max(4, int(round(target_duration / 8)))
-        instruction = (
+        return (
             "Write a video script that will be used to generate AI video clips.\n"
             "Each section becomes a separate 5-8 second video clip.\n\n"
             f"TARGET DURATION: {target_duration} seconds\n"
@@ -63,12 +85,6 @@ class ScriptWriterAgent(BaseAgent[ScriptWriterResult]):
             '  "estimated_duration_sec": 0\n'
             "}\n"
         )
-        messages: list[Message] = []
-        if self.config.system_prompt:
-            messages.append(Message(role=Role.SYSTEM, content=self.config.system_prompt))
-        messages.append(Message(role=Role.USER, content=instruction))
-        messages.extend(agent_input.messages)
-        return messages
 
     def parse_output(self, response: LLMResponse, agent_input: AgentInput) -> ScriptWriterResult:
         parsed = parse_json_object(response.content)

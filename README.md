@@ -1,141 +1,137 @@
 # video-gen
 
-Multi-agent pipeline for planning and generating short videos, with optional video generation backends (Seedance or Google Veo).
+`video-gen` is a Python 3.11+ multi-agent video planning and generation system.
 
-## What it does
+It includes:
 
-- Runs a multi-agent workflow: topic research, social research, script, TTS plan, image prompts, and assembly plan.
-- Produces a structured JSON output and optional HTML task dashboard.
-- Can submit video generation to Seedance or Veo after planning.
+- A CLI pipeline runner (`video-gen`)
+- A task/stage API (`FastAPI` + MongoDB)
+- A React frontend (`frontend/`)
 
-## Requirements
+## Architecture
 
-- Python 3.11+
-- (Optional) `ffmpeg` on PATH if you use Veo multi-clip concatenation.
+Core runtime:
+
+- `src/video_gen/core/agent.py`: base category agents (`BaseTextAgent`, `BaseImageAgent`, `BaseVideoAgent`)
+- `src/video_gen/core/brain/`: provider handlers + routing for text/image/video calls
+- `src/video_gen/core/llm.py`: unified `LLMClient` used by agents
+- `src/video_gen/agents/`: concrete agents (prompt + parse in each class)
+- `src/video_gen/pipelines/short_video.py`: default short-video pipeline factory
+
+Default pipeline step order:
+
+1. `topic_researcher`
+2. `social_researcher`
+3. `script_writer`
+4. `image_generator`
+5. `tts_agent`
+6. `video_assembler`
+7. `frameforge_veo`
 
 ## Setup
-
-1) Create and activate a virtual environment
 
 ```bash
 python3.11 -m venv .venv
 source .venv/bin/activate
+pip install -e ".[dev]"
 ```
 
-2) Install dependencies
+## Environment Variables
 
-```bash
-pip install -e .
-```
-
-3) Configure environment variables
+Copy and edit `.env.example`:
 
 ```bash
 cp .env.example .env
 ```
 
-Edit `.env` and set at least one of:
+Common variables:
 
-- `GOOGLE_API_KEY` (for Gemini-based agents)
-- `GEMINI_API_KEY` (alternative name for the same key)
+- `OPENAI_API_KEY` (required for default text/image/planning agents)
+- `VEO_API_KEY` (required for default final video generation step)
+- `VEO_ASPECT_RATIO` (optional, defaults to `16:9`)
+- `ANTHROPIC_API_KEY` (optional alternate text backend support)
+- `GOOGLE_API_KEY` (optional alternate text backend support)
+- `SEEDANCE_API_KEY` (optional if switching frameforge to Seedance)
+- `MONGO_URI` and `MONGO_DB_NAME` (for API persistence)
 
-Optional:
-
-- `SEEDANCE_API_KEY` (for Seedance video generation)
-- `VEO_API_KEY` (for Veo video generation)
-
-## Quick start (planning only)
+## Run the CLI Pipeline
 
 ```bash
-video-gen \
-  --topic "Make a 60s video about AI agents" \
-  --duration-sec 60
+video-gen --topic "Make a 60s video about AI agents" --duration-sec 60
 ```
 
-This runs the agent pipeline and prints a JSON summary. Outputs are written under `output/` or the run directory shown in logs.
+The CLI prints a JSON run summary including:
 
-## Optional task dashboard
+- `steps_executed`
+- `models_used`
+- `run_dir`
+
+Artifacts are written under `output/run_<id>/`.
+
+## Switching Video Provider
+
+The CLI does not currently expose a `--video-provider` flag.  
+To switch providers, update `src/video_gen/pipelines/short_video.py` and replace:
+
+- `VeoFrameForgeAgent()` with `SeedanceFrameForgeAgent()`
+
+Then ensure `SEEDANCE_API_KEY` is configured.
+
+## Run API (Backend Only)
+
+Start MongoDB:
 
 ```bash
-video-gen \
-  --topic "Make a 60s video about AI agents" \
-  --duration-sec 60 \
-  --ui
+docker run -d --name video-gen-mongo -p 27017:27017 mongo:7
 ```
 
-The HTML dashboard is written to `output/tasks-ui.html` by default and opens automatically (disable with `--no-browser`).
-
-## Video providers
-
-### 1) None (default)
-
-Use this to only run planning agents.
+Start API:
 
 ```bash
-video-gen --topic "AI agents" --duration-sec 60 --video-provider none
+uvicorn api.main:app --reload --port 8000
 ```
 
-### 2) Seedance
+Open docs:
+
+- `http://localhost:8000/docs`
+
+Plane command endpoint:
+
+- `POST /v1/plane/command?action=<action>`
+
+Important: `create_task` requires `brand_questionnaire_answers` with:
+
+- `brand_summary`
+- `target_audience`
+- `primary_goal`
+- `tone_profile`
+- `differentiators`
+- `constraints`
+
+Bootstrap default graph (idempotent):
 
 ```bash
-video-gen \
-  --topic "AI agents" \
-  --duration-sec 60 \
-  --video-provider seedance \
-  --seedance-api-key "seedance-..."
+curl -X POST "http://localhost:8000/v1/plane/command?action=bootstrap"
 ```
 
-Seedance base URL and path can be overridden:
+## Run Full Stack with Docker Compose
 
 ```bash
-video-gen \
-  --topic "AI agents" \
-  --duration-sec 60 \
-  --video-provider seedance \
-  --seedance-base-url "https://api.seedance.ai" \
-  --seedance-submit-path "/v1/videos"
+docker compose up --build
 ```
 
-### 3) Google Veo
+Services:
+
+- UI: `http://localhost:5173`
+- API docs: `http://localhost:8000/docs`
+- MongoDB: `localhost:27017`
+
+## Run Frontend Locally
 
 ```bash
-video-gen \
-  --topic "AI agents" \
-  --duration-sec 16 \
-  --video-provider veo \
-  --veo-api-key "your-google-key" \
-  --veo-model "veo-2.0-generate-001" \
-  --veo-aspect-ratio "16:9"
-```
-
-Veo duration rules:
-
-- Each clip must be 5–8 seconds.
-- Total duration must be a sum of 5/6/8-second clips (up to 3 clips).
-
-If you request a duration that cannot be split into 5/6/8-second clips, the CLI will error with a clear message.
-
-## Model overrides
-
-Override individual agent models:
-
-```bash
-video-gen \
-  --topic "AI agents" \
-  --duration-sec 60 \
-  --topic-model gemini-2.0-flash \
-  --script-model gemini-2.0-pro \
-  --image-model gemini-2.0-flash
-```
-
-Or with repeated `--model` flags:
-
-```bash
-video-gen \
-  --topic "AI agents" \
-  --duration-sec 60 \
-  --model script_writer=gemini-2.0-pro \
-  --model topic_researcher=gemini-2.0-flash
+cd frontend
+npm install
+npm run dev
 ```
 
 ## Tests
@@ -144,4 +140,6 @@ video-gen \
 pytest
 ```
 
-Integration tests that hit real providers are marked with `integration`.
+## License
+
+MIT. See [LICENSE](LICENSE).

@@ -11,7 +11,9 @@ Key files:
 - `test_all_agents.py`: Baseline prompt/parse contract tests for all agents.
 - `test_short_video_pipeline.py`: Pipeline factory wiring and model override support.
 - `test_cli.py`: CLI argument parsing and model override tests.
-- `test_llm_client.py`: Provider routing and message conversion helpers.
+- `test_llm_client.py`: Brain manager routing/retry behavior and default handler registry wiring.
+- `test_text_providers.py`: Handler SDK path tests and `LLMTool.SEARCH` tool mapping tests.
+- `test_veo_handler.py`: Veo video brain handler submit/poll/finalize behavior.
 - `test_seedance.py`: Seedance payload construction and job id extraction.
 
 Run a single test:
